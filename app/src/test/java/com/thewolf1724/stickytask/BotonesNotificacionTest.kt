@@ -282,6 +282,7 @@ class BotonesNotificacionTest {
         val resumen = { gestor.activeNotifications.find { it.tag == "resumen" }?.notification }
         assertTrue(resumen()!!.actions.isNullOrEmpty())
         posponer(ids.last())
+        esperar { resumen() == null }
         assertNull(resumen())
         assertEquals(ids.dropLast(1).toSet(), ids.filter { aviso(it) != null }.toSet())
     }

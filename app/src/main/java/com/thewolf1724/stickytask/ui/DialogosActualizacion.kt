@@ -1,8 +1,11 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.thewolf1724.stickytask.actualizacion.Actualizador
 import com.thewolf1724.stickytask.actualizacion.ControlActualizacion
 import com.thewolf1724.stickytask.actualizacion.Fase
 
@@ -114,6 +118,9 @@ fun DialogosActualizacion(
                 if (falta) {
                     Text("Si no ves la petición, pulsa «Confirmar».", modifier = Modifier.padding(top = 8.dp))
                 }
+                // Play Protect puede detener la instalación sin que Android llegue a responder.
+                Text("Si no termina, instálala a mano desde la página de descargas.", modifier = Modifier.padding(top = 8.dp))
+                TextButton(onClick = { abrirDescargas(context) }) { Text("Abrir descargas") }
             }
         }
 
@@ -141,6 +148,15 @@ private fun Dialogo(
     title = { Text(titulo) },
     text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { contenido() } },
 )
+
+private fun abrirDescargas(context: Context) {
+    val pagina = Uri.parse("https://github.com/${Actualizador.REPO}/releases/latest")
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, pagina).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        Avisador.mostrar(context, "No hay ningún navegador")
+    }
+}
 
 private fun tamano(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 

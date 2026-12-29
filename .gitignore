@@ -29,3 +29,6 @@ keystore.properties
 .kotlin/
 /_copias/
 /_publico/
+
+# Token de subida: nunca a Git
+*.token
