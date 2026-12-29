@@ -1,0 +1,31 @@
+# APK original, herramientas y salida regenerable
+original/
+herramientas/
+descompilado/
+_copias/
+.claude/settings.local.json
+# Secretos, claves y datos
+.env*
+*.jks
+*.keystore
+*.key
+*.pem
+*.p12
+*.pfx
+/datos/
+tareas_backup*.json
+# Compilados
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.log
+
+# Actualización remota: secretos y firma fuera de Git
+secretos.properties
+keystore.properties
+*.keystore.properties
+.kotlin/
+/_copias/
+/_publico/

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sticky Task · Autor: TheWolf1724 -->
+<resources>
+    <color name="logo">#FFFEEACF</color>
+    <color name="apptaskicon_background">#F5E0C2</color>
+    <!-- Solo se usa en values-night. -->
+    <color name="fondo_arranque">#FFFAFAFA</color>
+</resources>

@@ -1,0 +1,211 @@
+// Sticky Task · Autor: TheWolf1724
+package com.thewolf1724.stickytask.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.thewolf1724.stickytask.R
+import com.thewolf1724.stickytask.datos.ThemePreference
+
+@Suppress("DEPRECATION") // La flecha es la del original.
+@Composable
+fun MenuOpciones(
+    tema: ThemePreference,
+    filtro: FilterType,
+    onCerrar: () -> Unit,
+    onImportar: () -> Unit,
+    onExportar: () -> Unit,
+    onBuscarActualizacion: () -> Unit,
+    buscarSolo: Boolean,
+    onBuscarSolo: (Boolean) -> Unit,
+    pedirDesbloqueo: Boolean,
+    onPedirDesbloqueo: (Boolean) -> Unit,
+    onVerGuia: () -> Unit,
+    onTema: (ThemePreference) -> Unit,
+    onFiltro: (FilterType) -> Unit,
+) {
+    val colores = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .background(colores.surface)
+            // Los 24 dp de arriba son los del diseño original; con una barra de estado más alta, los que pida.
+            .windowInsetsPadding(zonaSegura.union(WindowInsets(top = 24.dp)))
+            .widthIn(max = 320.dp)
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onCerrar, modifier = Modifier.padding(bottom = 8.dp)) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Cerrar menú", tint = colores.onSurface)
+            }
+            Text(
+                "Opciones",
+                modifier = Modifier.padding(bottom = 8.dp),
+                color = colores.primary,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = colores.outline)
+
+        Seccion("Datos")
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            BotonConIcono("Importar", R.drawable.importar, onImportar)
+            BotonConIcono("Exportar", R.drawable.exportar, onExportar)
+        }
+
+        Separador()
+        Seccion("Aplicación")
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Button(onClick = onBuscarActualizacion, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                Text("Buscar actualización")
+            }
+            Interruptor("Buscar al abrir la aplicación", buscarSolo, onBuscarSolo)
+            Interruptor("Exigir desbloqueo en las notificaciones", pedirDesbloqueo, onPedirDesbloqueo)
+            Button(onClick = onVerGuia, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                Text("Ver guía")
+            }
+        }
+
+        Separador()
+        Seccion("Tema")
+        Desplegable("Selecciona un tema", tema.label, ThemePreference.entries, { it.label }, onTema)
+
+        Separador()
+        Seccion("Filtros")
+        Desplegable("Filtrar por", filtro.description, FilterType.entries, { it.description }, onFiltro)
+    }
+}
+
+@Composable
+private fun Seccion(titulo: String) = Text(
+    titulo,
+    modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
+    color = MaterialTheme.colorScheme.onSurface,
+    style = MaterialTheme.typography.titleLarge,
+)
+
+@Composable
+private fun Separador() = HorizontalDivider(
+    modifier = Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
+    thickness = 1.dp,
+    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+)
+
+@Composable
+internal fun BotonConIcono(texto: String, @DrawableRes icono: Int, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
+            Icon(
+                ImageVector.vectorResource(icono),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(texto)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> Desplegable(
+    etiqueta: String,
+    seleccion: String,
+    opciones: List<T>,
+    nombre: (T) -> String,
+    onElegir: (T) -> Unit,
+) {
+    var abierto by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = abierto,
+        onExpandedChange = { abierto = !abierto },
+        modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp).fillMaxWidth(),
+    ) {
+        TextField(
+            value = seleccion,
+            onValueChange = {},
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            readOnly = true,
+            label = { Text(etiqueta) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abierto) },
+            colors = ExposedDropdownMenuDefaults.textFieldColors(),
+        )
+        ExposedDropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+            opciones.forEach { opcion ->
+                DropdownMenuItem(
+                    text = { Text(nombre(opcion)) },
+                    onClick = {
+                        onElegir(opcion)
+                        abierto = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Interruptor(texto: String, activo: Boolean, onCambio: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(value = activo, role = Role.Switch, onValueChange = onCambio)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            texto,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Switch(checked = activo, onCheckedChange = null)
+    }
+}

@@ -1,0 +1,99 @@
+// Sticky Task · Autor: TheWolf1724
+package com.thewolf1724.stickytask.avisos
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.thewolf1724.stickytask.actualizacion.GestorDescarga
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+
+/** Llega la hora del aviso de una tarea. */
+class TaskReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = revisarTarea(context, intent, Motivo.ALARMA)
+}
+
+/** El usuario ha borrado la notificación: si la tarea sigue pendiente, se envía otra. */
+class NotificationDismissedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = revisarTarea(context, intent, Motivo.DESCARTADA)
+}
+
+/** Botones de la notificación de una tarea: primero se piden y después se confirman. */
+class AccionesReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getLongExtra(GestorAvisos.EXTRA_TASK_ID, -1L)
+        val token = intent.getLongExtra(GestorAvisos.EXTRA_TOKEN, 0)
+        val accion = intent.action ?: return
+        if (id == -1L) return
+        val tarea = AccionTarea.entries.find { accion == PEDIR + it.name || accion == CONFIRMAR + it.name }
+        enSegundoPlano {
+            when {
+                tarea == null -> GestorAvisos.descartarConfirmacion(context, id, token)
+                accion.startsWith(PEDIR) -> GestorAvisos.pedirConfirmacion(context, id, tarea)
+                else -> GestorAvisos.confirmar(context, id, tarea, token)
+            }
+        }
+    }
+
+    companion object {
+        const val PEDIR = "com.thewolf1724.stickytask.PEDIR_"
+        const val CONFIRMAR = "com.thewolf1724.stickytask.CONFIRMAR_"
+        const val CANCELAR = "com.thewolf1724.stickytask.CANCELAR"
+        const val CADUCAR = "com.thewolf1724.stickytask.CADUCAR"
+    }
+}
+
+/**
+ * Android pierde las alarmas o las notificaciones al reiniciar, actualizar o cambiar el permiso de alarmas.
+ * Al cambiar la hora o la zona, algún aviso puede quedar vencido o dejar de estarlo. Y al bloquear las
+ * notificaciones las retira: cuando el usuario las vuelve a permitir, hay que enviarlas otra vez.
+ */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val motivo = when (intent.action) {
+            // Las notificaciones que ya estén a la vista no vuelven a sonar (setOnlyAlertOnce).
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> Motivo.REINICIO
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Motivo.APERTURA
+            NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED,
+            NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED -> {
+                if (intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, false)) return
+                Motivo.APERTURA
+            }
+            else -> return
+        }
+        enSegundoPlano {
+            // Recién actualizada, el APK descargado ya no hace falta.
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                GestorDescarga.carpeta(context.cacheDir).deleteRecursively()
+            }
+            GestorAvisos.revisarTodas(context, motivo)
+        }
+    }
+}
+
+private fun BroadcastReceiver.revisarTarea(context: Context, intent: Intent, motivo: Motivo) {
+    val id = intent.getLongExtra(GestorAvisos.EXTRA_TASK_ID, -1L)
+    if (id != -1L) enSegundoPlano { GestorAvisos.revisar(context, id, motivo) }
+}
+
+/** goAsync mantiene vivo el proceso hasta que termina el trabajo. */
+private fun BroadcastReceiver.enSegundoPlano(trabajo: suspend () -> Unit) {
+    val pendiente = goAsync()
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            withTimeout(9_000) { trabajo() }
+        } catch (e: Exception) {
+            Log.e("Receptores", "No se pudo revisar el aviso", e)
+        } finally {
+            pendiente.finish()
+        }
+    }
+}

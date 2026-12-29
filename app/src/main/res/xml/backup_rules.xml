@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sticky Task · Autor: TheWolf1724 -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="estado_local.xml" />
+</full-backup-content>

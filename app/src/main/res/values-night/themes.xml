@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sticky Task · Autor: TheWolf1724 -->
+<resources>
+    <!-- Mismo tema que en claro, para no cambiar los selectores de fecha y hora: solo se oscurece el fondo
+         del arranque, que si no destella en blanco. -->
+    <style name="Theme.AppTareas" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fondo_arranque</item>
+    </style>
+</resources>
