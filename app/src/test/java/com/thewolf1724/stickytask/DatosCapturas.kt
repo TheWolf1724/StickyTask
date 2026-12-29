@@ -38,6 +38,6 @@ internal fun Principal(
 ) {
     MenuOpciones(
         tema = ThemePreference.SYSTEM, filtro = FilterType.ALL, onCerrar = {}, onImportar = {}, onExportar = {},
-        onBuscarActualizacion = {}, buscarSolo = true, onBuscarSolo = {}, pedirDesbloqueo = true, onPedirDesbloqueo = {}, onVerGuia = {}, onTema = {}, onFiltro = {},
+        onBuscarActualizacion = {}, buscarSolo = true, onBuscarSolo = {}, onVerGuia = {}, onTema = {}, onFiltro = {},
     )
 }

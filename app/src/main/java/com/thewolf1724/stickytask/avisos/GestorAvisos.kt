@@ -133,8 +133,8 @@ object GestorAvisos {
         if (tarea == null || tarea.done) return@withLock retirar(context, setOf(id.toInt()))
         if (id.toInt() !in Notificaciones.idsVisibles(context) || bloqueado(context)) return@withLock
         val token = SystemClock.elapsedRealtime() + PLAZO_CONFIRMAR
-        // No va "en silencio": Android no mostraría la pregunta en el aviso emergente. No suena porque la
-        // notificación ya está a la vista y solo se avisa una vez.
+        // No va "en silencio": si se pulsa en el aviso emergente, la pregunta tiene que verse en él. No suena
+        // porque la notificación ya está a la vista y solo se avisa una vez.
         Notificaciones.mostrar(context, tarea, enSilencio = false, Confirmacion(accion, token))
         programar(context, AlarmManager.ELAPSED_REALTIME, token, Notificaciones.caducidad(context, id, token))
         // Sin el permiso, esa alarma tardaría minutos. Si el proceso muere antes, confirmar ya no hará nada.
@@ -179,8 +179,8 @@ object GestorAvisos {
         context.getSystemService(AlarmManager::class.java).cancel(Notificaciones.caducidad(context, id, token))
     }
 
-    /** Antes de Android 12 el sistema no pide desbloquear: con el móvil bloqueado, el botón no hace nada. */
-    private fun bloqueado(context: Context) = MarcasLocales(context).pedirDesbloqueo &&
+    /** Con el móvil bloqueado los botones no hacen nada, aunque algún sistema llegara a mostrarlos. */
+    private fun bloqueado(context: Context) =
         context.getSystemService(KeyguardManager::class.java).isDeviceLocked
 
     private suspend fun reponer(context: Context, id: Long) {

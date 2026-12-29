@@ -19,7 +19,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import com.thewolf1724.stickytask.MainActivity
 import com.thewolf1724.stickytask.R
-import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Task
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,7 +60,7 @@ object Notificaciones {
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                 AudioAttributes.Builder()
@@ -91,20 +90,19 @@ object Notificaciones {
         val notificacion = base(context, task.id, task.title.ifBlank { "Sin Título" }, texto, ampliado)
             // Grupo propio: sin él, Android juntaría varias en una y se moverían de sitio al pulsar un botón.
             .setGroup("tarea_${task.id}")
-        // Desde Android 12, el sistema pide desbloquear antes de ejecutar el botón.
-        val protegidos = MarcasLocales(context).pedirDesbloqueo
-        fun NotificationCompat.Builder.accion(texto: String, intent: PendingIntent) = addAction(
-            NotificationCompat.Action.Builder(0, texto, intent).setAuthenticationRequired(protegidos).build(),
-        )
+            // Al actualizarla conserva su hora: con una nueva, cambiaría de sitio en el panel al pulsar un botón.
+            .setWhen(visible(context, task.id)?.`when` ?: System.currentTimeMillis())
+        // Sin setAuthenticationRequired: cierra el panel de notificaciones al pulsar, y no hace falta porque
+        // la notificación no sale en la pantalla de bloqueo.
         if (confirmar == null) {
             for (accion in AccionTarea.entries) {
-                notificacion.accion(accion.boton, boton(context, AccionesReceiver.PEDIR + accion.name, task.id))
+                notificacion.addAction(0, accion.boton, boton(context, AccionesReceiver.PEDIR + accion.name, task.id))
             }
         } else {
             val token = confirmar.token
             notificacion.addExtras(bundleOf(EXTRA_CONFIRMACION to token))
-                .accion("Confirmar", boton(context, AccionesReceiver.CONFIRMAR + confirmar.accion.name, task.id, token))
-                .accion("Cancelar", boton(context, AccionesReceiver.CANCELAR, task.id, token))
+                .addAction(0, "Confirmar", boton(context, AccionesReceiver.CONFIRMAR + confirmar.accion.name, task.id, token))
+                .addAction(0, "Cancelar", boton(context, AccionesReceiver.CANCELAR, task.id, token))
         }
         if (enSilencio) {
             notificacion.setSilent(true)
@@ -135,9 +133,11 @@ object Notificaciones {
      * notificación, así que vale aunque el proceso haya muerto.
      */
     fun confirmacionVigente(context: Context, id: Long): Long? =
+        visible(context, id)?.extras?.getLong(EXTRA_CONFIRMACION)?.takeIf { it != 0L }
+
+    private fun visible(context: Context, id: Long): Notification? =
         context.getSystemService(NotificationManager::class.java).activeNotifications
-            .find { it.tag == ETIQUETA && it.id == id.toInt() }
-            ?.notification?.extras?.getLong(EXTRA_CONFIRMACION)?.takeIf { it != 0L }
+            .find { it.tag == ETIQUETA && it.id == id.toInt() }?.notification
 
     /** Una sola notificación, sin sonido, por las [cuantas] que no caben; con 0 se retira. */
     @SuppressLint("MissingPermission") // Lo comprueba permitidas().
@@ -173,6 +173,8 @@ object Notificaciones {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // No aparece en la pantalla de bloqueo.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
     }
 
     fun quitar(context: Context, codigo: Int) = NotificationManagerCompat.from(context).cancel(ETIQUETA, codigo)

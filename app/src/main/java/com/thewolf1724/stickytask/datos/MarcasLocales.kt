@@ -31,11 +31,6 @@ class MarcasLocales(context: Context) {
         get() = valores.getBoolean("buscar_solo", true)
         set(valor) = valores.edit { putBoolean("buscar_solo", valor) }
 
-    /** Los botones de las notificaciones solo actúan con el móvil desbloqueado. */
-    var pedirDesbloqueo: Boolean
-        get() = valores.getBoolean("pedir_desbloqueo", true)
-        set(valor) = valores.edit { putBoolean("pedir_desbloqueo", valor) }
-
     val ultimaBusqueda: Long get() = valores.getLong("ultima_busqueda", 0)
     val ultimaBusquedaFallo: Boolean get() = valores.getBoolean("ultima_busqueda_fallo", false)
 

@@ -89,7 +89,6 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     var bloqueoAvisado by rememberSaveable { mutableStateOf(false) }
     val marcas = remember { MarcasLocales(context) }
     var buscarSolo by remember { mutableStateOf(marcas.buscarSolo) }
-    var pedirDesbloqueo by remember { mutableStateOf(marcas.pedirDesbloqueo) }
 
     val importar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importar)
@@ -142,11 +141,6 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
             onBuscarSolo = {
                 buscarSolo = it
                 marcas.buscarSolo = it
-            },
-            pedirDesbloqueo = pedirDesbloqueo,
-            onPedirDesbloqueo = {
-                pedirDesbloqueo = it
-                viewModel.pedirDesbloqueo(it)
             },
             onVerGuia = onVerGuia,
             onTema = { alcance.launch { Preferencias.guardarTema(context, it) } },

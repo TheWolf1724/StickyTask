@@ -9,8 +9,8 @@ Jetpack Compose.
 - Tareas con título, descripción, vencimiento y preaviso (días, horas y minutos).
 - Notificación persistente. En las versiones de Android que permiten descartarla, se vuelve a enviar en
   silencio mientras la tarea siga pendiente.
-- Botones «Hecha» y «Posponer» (1 hora) en la propia notificación, siempre con confirmación y, si se quiere,
-  solo con el móvil desbloqueado.
+- Botones «Hecha» y «Posponer» (1 hora) en la propia notificación, siempre con confirmación.
+- Las notificaciones no aparecen en la pantalla de bloqueo.
 - Importar y exportar las tareas en JSON.
 - Tema claro y oscuro.
 - Actualización desde la propia aplicación.

@@ -129,19 +129,26 @@ class BotonesNotificacionTest {
     }
 
     @Test
-    fun `por defecto los botones exigen desbloquear y se puede quitar`() {
+    fun `los botones no exigen autenticacion y con el movil bloqueado no hacen nada`() {
         val id = avisada()
-        assertTrue(aviso(id)!!.actions.all { it.isAuthenticationRequired })
-        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceLocked(true)
+        assertTrue(aviso(id)!!.actions.none { it.isAuthenticationRequired })
+        val bloqueo = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        bloqueo.setIsDeviceLocked(true)
         pulsar(id, "Hecha")
         dejarPasar()
         assertEquals(listOf("Hecha", "Posponer"), botones(id))
-        marcas.pedirDesbloqueo = false
-        revisarTodas(Motivo.APERTURA)
-        assertTrue(aviso(id)!!.actions.none { it.isAuthenticationRequired })
+        bloqueo.setIsDeviceLocked(false)
         pulsar(id, "Hecha")
         esperar { "Confirmar" in botones(id) }
-        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceLocked(false)
+    }
+
+    @Test
+    fun `pedir confirmacion no cambia la hora de la notificacion`() {
+        val id = avisada()
+        val hora = aviso(id)!!.`when`
+        pulsar(id, "Hecha")
+        esperar { "Confirmar" in botones(id) }
+        assertEquals(hora, aviso(id)!!.`when`)
     }
 
     @Test
@@ -295,8 +302,8 @@ class BotonesNotificacionTest {
         assertTrue(intents.all { it.isImmutable })
         val receptor = app.packageManager.getReceiverInfo(ComponentName(app, AccionesReceiver::class.java), 0)
         assertFalse(receptor.exported)
-        // Sin versión pública propia, con el móvil bloqueado Android oculta el contenido entero, como antes.
-        assertEquals(Notification.VISIBILITY_PRIVATE, aviso(ids[0])!!.visibility)
+        // No sale en la pantalla de bloqueo.
+        assertEquals(Notification.VISIBILITY_SECRET, aviso(ids[0])!!.visibility)
         assertNull(aviso(ids[0])!!.publicVersion)
     }
 

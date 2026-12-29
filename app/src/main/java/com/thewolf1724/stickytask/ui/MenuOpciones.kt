@@ -59,8 +59,6 @@ fun MenuOpciones(
     onBuscarActualizacion: () -> Unit,
     buscarSolo: Boolean,
     onBuscarSolo: (Boolean) -> Unit,
-    pedirDesbloqueo: Boolean,
-    onPedirDesbloqueo: (Boolean) -> Unit,
     onVerGuia: () -> Unit,
     onTema: (ThemePreference) -> Unit,
     onFiltro: (FilterType) -> Unit,
@@ -108,7 +106,6 @@ fun MenuOpciones(
                 Text("Buscar actualización")
             }
             Interruptor("Buscar al abrir la aplicación", buscarSolo, onBuscarSolo)
-            Interruptor("Exigir desbloqueo en las notificaciones", pedirDesbloqueo, onPedirDesbloqueo)
             Button(onClick = onVerGuia, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
                 Text("Ver guía")
             }

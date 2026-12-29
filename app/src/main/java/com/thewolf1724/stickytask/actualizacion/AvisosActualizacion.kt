@@ -80,6 +80,7 @@ object AvisosActualizacion {
         .setSmallIcon(R.drawable.tarea_pendiente)
         .setColor(ContextCompat.getColor(context, R.color.logo))
         .setOnlyAlertOnce(true)
+        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
 
     private fun abrirApp(context: Context) = PendingIntent.getActivity(
         context, 0,

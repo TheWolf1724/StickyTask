@@ -109,12 +109,6 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     /** false si Android 12 puede retrasar los avisos por falta del permiso. */
     val alarmasExactas: StateFlow<Boolean> = _alarmasExactas.asStateFlow()
 
-    /** Las notificaciones a la vista se vuelven a publicar para que sus botones cambien. */
-    fun pedirDesbloqueo(valor: Boolean) {
-        MarcasLocales(contexto).pedirDesbloqueo = valor
-        revisarAvisos()
-    }
-
     fun revisarAvisos() {
         _avisosActivos.value = Notificaciones.activas(contexto)
         _alarmasExactas.value = Permisos.alarmasExactas(contexto)
