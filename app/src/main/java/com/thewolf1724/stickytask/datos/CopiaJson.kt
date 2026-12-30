@@ -15,9 +15,18 @@ import java.io.InputStream
 /** La copia no se puede importar; [causa] se enseña al usuario. */
 class CopiaRechazada(val causa: String) : Exception(causa)
 
+/** Una tarea tal como viene en la copia: la categoría va por su nombre. */
+class Copiada(
+    val tarea: Task,
+    val categoria: String? = null,
+    val color: Int = 0,
+    val historial: List<Long> = emptyList(),
+)
+
 /**
  * Formato de la copia: lista de objetos id, title, description, dueDate, notifyBefore y done,
- * más repeat y anchor en las que se repiten.
+ * más repeat, anchor, every y weekdays en las que se repiten, noDate y pinned en las que no tienen fecha,
+ * category y categoryColor en las que tienen categoría, y history.
  * Es el mismo de la aplicación antigua, para poder importar sus tareas.
  */
 object CopiaJson {
@@ -26,20 +35,40 @@ object CopiaJson {
     private const val DEMASIADO_GRANDE = "la copia pesa más de 5 MB"
     private const val DEMASIADAS = "la copia tiene más de ${Limites.TAREAS} tareas"
 
-    fun escribir(tareas: List<Task>): String {
+    fun escribir(
+        tareas: List<Task>,
+        categorias: List<Categoria> = emptyList(),
+        historial: List<Hecho> = emptyList(),
+    ): String {
+        val porId = categorias.associateBy { it.id }
+        val veces = historial.groupBy { it.tarea }
         val lista = JsonArray()
         for (tarea in tareas) {
             lista.add(JsonObject().apply {
                 addProperty("id", tarea.id)
                 addProperty("title", tarea.title)
                 tarea.description?.let { addProperty("description", it) }
-                addProperty("dueDate", tarea.dueDate)
+                if (tarea.sinFecha) {
+                    addProperty("noDate", true)
+                    if (tarea.fija) addProperty("pinned", true)
+                } else {
+                    addProperty("dueDate", tarea.dueDate)
+                }
                 addProperty("notifyBefore", tarea.notifyBefore)
                 addProperty("done", tarea.done)
                 // Solo si se repite: así la copia de las demás sigue como antes.
                 if (tarea.repeticion != 0) {
                     addProperty("repeat", Repeticion.de(tarea.repeticion).codigo)
                     addProperty("anchor", tarea.ancla)
+                    if (tarea.cada > 1) addProperty("every", tarea.cada)
+                    if (tarea.diasSemana != 0) addProperty("weekdays", tarea.diasSemana)
+                }
+                porId[tarea.categoria]?.let {
+                    addProperty("category", it.nombre)
+                    addProperty("categoryColor", it.color)
+                }
+                veces[tarea.id]?.let { hechas ->
+                    add("history", JsonArray().also { lista -> hechas.forEach { lista.add(it.instante) } })
                 }
             })
         }
@@ -51,15 +80,18 @@ object CopiaJson {
      * antes el documento completo, para que un fichero desmesurado no agote la memoria. Los demás errores de
      * lectura salen tal cual: no dicen nada del contenido.
      */
-    fun leer(entrada: InputStream): List<Task> = try {
+    fun leer(entrada: InputStream): List<Task> = leerCompleta(entrada).map { it.tarea }
+
+    /** Como [leer], con la categoría y el historial de cada una. */
+    fun leerCompleta(entrada: InputStream): List<Copiada> = try {
         val lector = JsonReader(Acotada(entrada).reader())
         lector.strictness = Strictness.LENIENT
-        val tareas = mutableListOf<Task>()
+        val tareas = mutableListOf<Copiada>()
         lector.beginArray()
         while (lector.hasNext()) {
             if (tareas.size == Limites.TAREAS) throw CopiaRechazada(DEMASIADAS)
             val tarea = leerTarea(lector)
-            impedimento(tarea)?.let { throw CopiaRechazada(it) }
+            impedimento(tarea.tarea)?.let { throw CopiaRechazada(it) }
             tareas += tarea
         }
         lector.endArray()
@@ -89,32 +121,65 @@ object CopiaJson {
             titulo.length > Limites.TITULO -> "$nombre pasa de ${Limites.TITULO} caracteres de título"
             tarea.description.orEmpty().length > Limites.DESCRIPCION ->
                 "$nombre pasa de ${Limites.DESCRIPCION} caracteres de descripción"
-            tarea.dueDate !in Limites.FECHAS -> "$nombre tiene una fecha fuera de rango"
+            !tarea.sinFecha && tarea.dueDate !in Limites.FECHAS -> "$nombre tiene una fecha fuera de rango"
             tarea.notifyBefore > Limites.PREAVISO -> "$nombre tiene un preaviso fuera de rango"
             else -> null
         }
     }
 
-    private fun leerTarea(lector: JsonReader): Task {
+    private fun leerTarea(lector: JsonReader): Copiada {
         val valores = mutableMapOf<String, String?>()
+        var historial = emptyList<Long>()
         lector.beginObject()
         while (lector.hasNext()) {
             val campo = lector.nextName()
-            if (campo in CAMPOS) valores[campo] = leerValor(lector) else lector.skipValue()
+            when (campo) {
+                in CAMPOS -> valores[campo] = leerValor(lector)
+                "history" -> historial = leerHistorial(lector)
+                else -> lector.skipValue()
+            }
         }
         lector.endObject()
-        val repeticion = Repeticion.deCodigo(valores["repeat"])
+        val sinFecha = valores["noDate"].toBoolean()
+        // Sin fecha no hay preaviso ni repetición.
+        val repeticion = if (sinFecha) Repeticion.NINGUNA else Repeticion.deCodigo(valores["repeat"])
+        val repite = repeticion != Repeticion.NINGUNA
         val ancla = valores["anchor"]?.let(::entero) ?: 0
-        return Task(
+        val cada = valores["every"]?.let(::entero) ?: 1
+        val dias = valores["weekdays"]?.let(::entero) ?: 0
+        val tarea = Task(
             id = valores["id"]?.let(::entero) ?: 0,
             title = requireNotNull(valores["title"]),
             description = valores["description"],
-            dueDate = entero(requireNotNull(valores["dueDate"])),
-            notifyBefore = (valores["notifyBefore"]?.let(::entero) ?: 0).coerceAtLeast(0),
+            // Sin la marca, ni la fecha más lejana puede pasar por una tarea sin fecha.
+            dueDate = if (sinFecha) SIN_FECHA else entero(requireNotNull(valores["dueDate"])).coerceAtMost(SIN_FECHA - 1),
+            notifyBefore = if (sinFecha) 0 else (valores["notifyBefore"]?.let(::entero) ?: 0).coerceAtLeast(0),
             done = valores["done"].toBoolean(),
             repeticion = repeticion.valor,
-            ancla = if (repeticion != Repeticion.NINGUNA && ancla in Limites.FECHAS) ancla else 0,
+            ancla = if (repite && ancla in Limites.FECHAS) ancla else 0,
+            fija = sinFecha && valores["pinned"].toBoolean(),
+            cada = if (repite) cada.coerceIn(1L, Repeticion.INTERVALOS.last.toLong()).toInt() else 1,
+            diasSemana = if (repeticion == Repeticion.SEMANAL) dias.toInt() and Repeticion.TODOS_LOS_DIAS else 0,
         )
+        val categoria = valores["category"]?.trim()?.take(Limites.NOMBRE_CATEGORIA)?.ifEmpty { null }
+        val color = valores["categoryColor"]?.let(::entero) ?: 0
+        return Copiada(tarea, categoria, color.coerceIn(0L, Categoria.COLORES - 1L).toInt(), historial)
+    }
+
+    /** Se guardan las primeras, que son las más recientes. */
+    private fun leerHistorial(lector: JsonReader): List<Long> {
+        if (lector.peek() != JsonToken.BEGIN_ARRAY) {
+            lector.skipValue()
+            return emptyList()
+        }
+        val veces = mutableListOf<Long>()
+        lector.beginArray()
+        while (lector.hasNext()) {
+            val instante = leerValor(lector)?.let(::entero) ?: continue
+            if (veces.size < Limites.HISTORIAL && instante in Limites.FECHAS) veces += instante
+        }
+        lector.endArray()
+        return veces
     }
 
     private fun leerValor(lector: JsonReader): String? = when (lector.peek()) {
@@ -130,7 +195,10 @@ object CopiaJson {
     private fun entero(texto: String): Long =
         texto.toLongOrNull() ?: texto.toDouble().also { require(!it.isNaN()) }.toLong()
 
-    private val CAMPOS = setOf("id", "title", "description", "dueDate", "notifyBefore", "done", "repeat", "anchor")
+    private val CAMPOS = setOf(
+        "id", "title", "description", "dueDate", "notifyBefore", "done", "repeat", "anchor", "every", "weekdays",
+        "noDate", "pinned", "category", "categoryColor",
+    )
 
     /** Corta la lectura en cuanto se pasa del tamaño admitido. */
     private class Acotada(entrada: InputStream) : FilterInputStream(entrada) {

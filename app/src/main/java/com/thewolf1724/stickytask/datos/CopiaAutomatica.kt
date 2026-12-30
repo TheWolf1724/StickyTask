@@ -74,9 +74,10 @@ object CopiaAutomatica {
             if (!marcas.activa(Funcion.COPIA) || destino == null) return@withLock true
             val ahora = System.currentTimeMillis()
             try {
-                val tareas = TaskDatabase.dao(context).todas()
+                val dao = TaskDatabase.dao(context)
+                val tareas = dao.todas()
                 if (tareas.isEmpty()) return@withLock true
-                val contenido = CopiaJson.escribir(tareas).toByteArray()
+                val contenido = CopiaJson.escribir(tareas, dao.categorias(), dao.todoElHistorial()).toByteArray()
                 val carpeta = CarpetaDelSistema(context.contentResolver, Uri.parse(destino))
                 guardar(carpeta, contenido, ahora, estreno = marcas.ultimaCopia == 0L || marcas.ultimaCopiaFallo)
                 marcas.anotarCopia(ahora, fallo = false)

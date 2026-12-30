@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +18,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.thewolf1724.stickytask.avisos.momentoDelAviso
+import com.thewolf1724.stickytask.datos.Categoria
 import com.thewolf1724.stickytask.datos.Repeticion
 import com.thewolf1724.stickytask.datos.Task
 import com.thewolf1724.stickytask.ui.tema.coloresPropios
@@ -42,6 +45,8 @@ fun TarjetaTarea(
     enResumen: Boolean = false,
     pospuestaHasta: Long? = null,
     repetir: Boolean = true,
+    categoria: Categoria? = null,
+    onHistorial: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -58,12 +63,12 @@ fun TarjetaTarea(
                     Estado(tarea, ahora, avisosActivos, enResumen, pospuestaHasta)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Contenido(tarea, repetir)
+                Contenido(tarea, repetir, categoria, onHistorial)
             } else {
                 Row {
                     Column(modifier = Modifier.weight(1f)) {
                         Fecha(tarea, formato)
-                        Contenido(tarea, repetir)
+                        Contenido(tarea, repetir, categoria, onHistorial)
                     }
                     Column(
                         modifier = Modifier.padding(start = 8.dp),
@@ -102,20 +107,24 @@ fun TarjetaTarea(
 
 @Composable
 private fun Fecha(tarea: Task, formato: SimpleDateFormat) = Text(
-    text = formato.format(Date(tarea.dueDate)),
+    text = if (tarea.sinFecha) "Sin fecha" else formato.format(Date(tarea.dueDate)),
     modifier = Modifier.etiqueta(MaterialTheme.colorScheme.primary),
     style = MaterialTheme.typography.bodySmall,
 )
 
 @Composable
-private fun Contenido(tarea: Task, repetir: Boolean) {
+private fun Contenido(tarea: Task, repetir: Boolean, categoria: Categoria?, onHistorial: (() -> Unit)?) {
     val letra = MaterialTheme.typography
+    if (categoria != null) MarcaDeCategoria(categoria, Modifier.padding(top = 4.dp))
     Text(tarea.title, style = letra.titleMedium)
     Spacer(modifier = Modifier.height(4.dp))
     tarea.description?.let { Text(it, style = letra.bodySmall) }
-    val cada = Repeticion.de(tarea.repeticion)
-    if (repetir && cada != Repeticion.NINGUNA) {
-        Text("Se repite ${cada.nombre.lowercase()}", color = MaterialTheme.colorScheme.primary, style = letra.bodySmall)
+    val repeticion = textoRepeticion(Repeticion.de(tarea.repeticion), tarea.cada, tarea.diasSemana)
+    if (repetir && repeticion != null) {
+        Text(repeticion, color = MaterialTheme.colorScheme.primary, style = letra.bodySmall)
+    }
+    if (onHistorial != null) {
+        TextButton(onClick = onHistorial, contentPadding = PaddingValues(0.dp)) { Text("Historial") }
     }
     Spacer(modifier = Modifier.height(4.dp))
 }
@@ -131,6 +140,14 @@ private fun Estado(
 ) {
     val colores = MaterialTheme.colorScheme
     if (tarea.done) return Etiqueta("Hecha", Color.Green)
+    if (tarea.sinFecha) {
+        if (!tarea.fija) return
+        return when {
+            !avisosActivos -> Etiqueta("Avisos desactivados", colores.error, colores.error)
+            pospuestaHasta != null -> Etiqueta(textoPospuesta(pospuestaHasta), colores.secondary)
+            else -> Etiqueta("Notificación fija", colores.secondary)
+        }
+    }
     val restante = tarea.dueDate - ahora
     if (restante < 0) {
         Etiqueta(textoRestante(restante), Color.Red, coloresPropios.atrasada)

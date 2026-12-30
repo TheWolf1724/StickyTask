@@ -46,6 +46,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.thewolf1724.stickytask.R
+import com.thewolf1724.stickytask.datos.Categoria
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.ThemePreference
 
@@ -67,6 +68,11 @@ fun MenuOpciones(
     onFuncion: (Funcion, Boolean) -> Unit = { _, _ -> },
     estadoCopia: String = "Sin carpeta elegida",
     onCarpeta: () -> Unit = {},
+    categorias: List<Categoria> = emptyList(),
+    categoriaFiltrada: Long = 0,
+    onCategoriaFiltrada: (Long) -> Unit = {},
+    onCategorias: () -> Unit = {},
+    onPapelera: () -> Unit = {},
 ) {
     val colores = MaterialTheme.colorScheme
     Column(
@@ -102,6 +108,16 @@ fun MenuOpciones(
         ) {
             BotonConIcono("Importar", R.drawable.importar, onImportar)
             BotonConIcono("Exportar", R.drawable.exportar, onExportar)
+            if (Funcion.CATEGORIAS in funciones) {
+                Button(onClick = onCategorias, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                    Text("Categorías")
+                }
+            }
+            if (Funcion.PAPELERA in funciones) {
+                Button(onClick = onPapelera, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                    Text("Papelera")
+                }
+            }
         }
 
         Separador()
@@ -137,6 +153,15 @@ fun MenuOpciones(
         Separador()
         Seccion("Filtros")
         Desplegable("Filtrar por", filtro.description, FilterType.entries, { it.description }, onFiltro)
+        if (Funcion.CATEGORIAS in funciones && categorias.isNotEmpty()) {
+            Desplegable(
+                "Categoría",
+                categorias.find { it.id == categoriaFiltrada }?.nombre ?: "Todas las categorías",
+                listOf<Categoria?>(null) + categorias,
+                { it?.nombre ?: "Todas las categorías" },
+                { onCategoriaFiltrada(it?.id ?: 0) },
+            )
+        }
     }
 }
 

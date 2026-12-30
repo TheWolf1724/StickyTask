@@ -5,4 +5,7 @@
     <string name="widget_vacio">Sin tareas pendientes</string>
     <string name="widget_desactivado">Widget desactivado</string>
     <string name="widget_nueva">Nueva tarea</string>
+    <string name="widget_hecha">Hecha</string>
+    <string name="widget_confirmar">Confirmar</string>
+    <string name="widget_sin_fecha">Sin fecha</string>
 </resources>

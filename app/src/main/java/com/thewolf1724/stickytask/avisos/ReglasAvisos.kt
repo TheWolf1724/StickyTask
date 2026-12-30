@@ -4,6 +4,7 @@ package com.thewolf1724.stickytask.avisos
 import android.os.Build
 import com.thewolf1724.stickytask.datos.Limites
 import com.thewolf1724.stickytask.datos.Pospuesta
+import com.thewolf1724.stickytask.datos.SIN_FECHA
 import com.thewolf1724.stickytask.datos.Task
 import java.util.Calendar
 
@@ -28,6 +29,8 @@ private const val DIA = 24 * 60 * 60 * 1000L
  * a la misma hora. Las horas y los minutos se restan tal cual.
  */
 fun momentoDelAviso(task: Task): Long {
+    // Sin fecha: la fija avisa desde que se crea y las demás, nunca.
+    if (task.sinFecha) return if (task.fija) 0 else SIN_FECHA
     val dias = task.notifyBefore / DIA
     // Más de lo que admite el formulario solo puede venir de una copia importada sin límites (1.0.0).
     if (dias == 0L || task.notifyBefore > Limites.PREAVISO) return task.dueDate - task.notifyBefore
@@ -73,12 +76,14 @@ fun instanteDelAviso(task: Task, pospuesta: Pospuesta?, ahora: Long): Long {
 
 /** Única regla que decide el estado del aviso de una tarea; [task] es null si ya no existe. */
 fun decidirAviso(task: Task?, ahora: Long, motivo: Motivo, pospuesta: Pospuesta? = null): AccionAviso {
-    if (task == null || task.done) return AccionAviso.Retirar
+    if (task == null || task.done || task.sinFecha && !task.fija) return AccionAviso.Retirar
     val instante = instanteDelAviso(task, pospuesta, ahora)
     if (ahora < instante) return AccionAviso.Programar(instante)
     // Un aviso pospuesto suena al volver, sea lo que sea lo que lo traiga.
     val vuelve = pospuesta?.avisada == false
-    return AccionAviso.Mostrar(enSilencio = !vuelve && (motivo == Motivo.APERTURA || motivo == Motivo.DESCARTADA))
+    // La de una tarea sin fecha no tiene un momento en el que sonar.
+    val callada = task.sinFecha || motivo == Motivo.APERTURA || motivo == Motivo.DESCARTADA
+    return AccionAviso.Mostrar(enSilencio = !vuelve && callada)
 }
 
 /** Android admite unas 500 alarmas por aplicación: se deja margen y van las más próximas. */
@@ -107,7 +112,8 @@ fun repartirAvisos(
     pospuestas: Map<Long, Pospuesta> = emptyMap(),
     maximo: Int = maxNotificaciones(),
 ): RepartoAvisos {
-    val (futuras, vencidas) = pendientes.map { it to instanteDelAviso(it, pospuestas[it.id], ahora) }
+    val (futuras, vencidas) = pendientes.filterNot { it.sinFecha && !it.fija }
+        .map { it to instanteDelAviso(it, pospuestas[it.id], ahora) }
         .partition { it.second > ahora }
     val proximas = futuras.sortedBy { it.second }.map { it.first }
     val recientes = vencidas

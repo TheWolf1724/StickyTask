@@ -7,6 +7,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import com.thewolf1724.stickytask.ui.PaletaClara
+import com.thewolf1724.stickytask.ui.PaletaOscura
 import com.thewolf1724.stickytask.ui.tema.ColoresPropios
 import com.thewolf1724.stickytask.ui.tema.PropiosClaros
 import com.thewolf1724.stickytask.ui.tema.PropiosOscuros
@@ -32,6 +34,12 @@ class ContrasteTest {
         minimo("$modo, borrar", propios.borrarTexto, colores.surfaceContainerHigh)
         minimo("$modo, título de borrar", propios.borrarTitulo, colores.surfaceContainerHigh, tituloMinimo)
         minimo("$modo, deshacer", colores.onPrimary, propios.deshacer)
+    }
+
+    @Test
+    fun `los puntos de categoria se distinguen del fondo de la tarjeta`() {
+        PaletaClara.forEach { minimo("claro, categoria $it", it, lightColorScheme().surfaceContainerHighest, 3f) }
+        PaletaOscura.forEach { minimo("oscuro, categoria $it", it, darkColorScheme().surfaceContainerHighest, 3f) }
     }
 
     @Test

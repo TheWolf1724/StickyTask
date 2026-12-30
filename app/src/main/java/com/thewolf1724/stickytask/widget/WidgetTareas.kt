@@ -6,12 +6,16 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import com.thewolf1724.stickytask.MainActivity
 import com.thewolf1724.stickytask.R
 import com.thewolf1724.stickytask.atajos.Borrador
+import com.thewolf1724.stickytask.avisos.AccionesReceiver
 import com.thewolf1724.stickytask.avisos.GestorAvisos
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
@@ -44,6 +48,9 @@ class WidgetTareas : AppWidgetProvider() {
 
     companion object {
         private val FILAS = intArrayOf(R.id.fila1, R.id.fila2, R.id.fila3, R.id.fila4, R.id.fila5)
+        private val RENGLONES =
+            intArrayOf(R.id.renglon1, R.id.renglon2, R.id.renglon3, R.id.renglon4, R.id.renglon5)
+        private val BOTONES = intArrayOf(R.id.hecha1, R.id.hecha2, R.id.hecha3, R.id.hecha4, R.id.hecha5)
 
         /** [pendientes] viene ordenada por vencimiento. Un fallo aquí no puede estropear los avisos. */
         fun actualizar(context: Context, pendientes: List<Task>) {
@@ -59,13 +66,28 @@ class WidgetTareas : AppWidgetProvider() {
 
         fun vista(context: Context, pendientes: List<Task>): RemoteViews {
             val vista = RemoteViews(context.packageName, R.layout.widget_tareas)
-            val activo = MarcasLocales(context).activa(Funcion.WIDGET)
+            val marcas = MarcasLocales(context)
+            val activo = marcas.activa(Funcion.WIDGET)
+            val completar = marcas.activa(Funcion.WIDGET_HECHA)
+            val pedida = marcas.porConfirmar
+                ?.takeIf { it.vigente(SystemClock.elapsedRealtime(), GestorAvisos.PLAZO_CONFIRMAR) }
             val formato = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
             FILAS.forEachIndexed { i, fila ->
                 val tarea = pendientes.getOrNull(i)?.takeIf { activo }
-                vista.setViewVisibility(fila, if (tarea == null) View.GONE else View.VISIBLE)
+                val visible = if (tarea == null) View.GONE else View.VISIBLE
+                vista.setViewVisibility(RENGLONES[i], visible)
+                vista.setViewVisibility(fila, visible)
+                vista.setViewVisibility(BOTONES[i], if (tarea != null && completar) View.VISIBLE else View.GONE)
                 if (tarea != null) {
-                    vista.setTextViewText(fila, formato.format(Date(tarea.dueDate)) + "  " + tarea.title)
+                    val cuando = if (tarea.sinFecha) {
+                        context.getString(R.string.widget_sin_fecha)
+                    } else {
+                        formato.format(Date(tarea.dueDate))
+                    }
+                    vista.setTextViewText(fila, cuando + "  " + tarea.title)
+                    val boton = if (pedida?.id == tarea.id) R.string.widget_confirmar else R.string.widget_hecha
+                    vista.setTextViewText(BOTONES[i], context.getString(boton))
+                    if (completar) vista.setOnClickPendingIntent(BOTONES[i], hecha(context, tarea))
                 }
             }
             val mensaje = when {
@@ -84,5 +106,17 @@ class WidgetTareas : AppWidgetProvider() {
             vista.setOnClickPendingIntent(R.id.widget_nueva, nueva)
             return vista
         }
+
+        /** La dirección distingue los botones: dos tareas nunca comparten PendingIntent. */
+        private fun hecha(context: Context, tarea: Task): PendingIntent = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, AccionesReceiver::class.java)
+                .setAction(AccionesReceiver.WIDGET_HECHA)
+                .setData(Uri.parse("stickytask://widget/${tarea.id}"))
+                .putExtra(GestorAvisos.EXTRA_TASK_ID, tarea.id)
+                .putExtra(GestorAvisos.EXTRA_TOKEN, tarea.dueDate),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 }

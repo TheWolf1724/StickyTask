@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +35,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thewolf1724.stickytask.actualizacion.ControlActualizacion
+import com.thewolf1724.stickytask.datos.Categoria
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Preferencias
@@ -94,6 +104,21 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     val funciones by viewModel.funciones.collectAsStateWithLifecycle()
     val estadoCopia by viewModel.estadoCopia.collectAsStateWithLifecycle()
     val borrador by viewModel.borrador.collectAsStateWithLifecycle()
+    val categorias by viewModel.categorias.collectAsStateWithLifecycle()
+    val categoriaFiltrada by viewModel.categoriaFiltrada.collectAsStateWithLifecycle()
+    val busqueda by viewModel.busqueda.collectAsStateWithLifecycle()
+    val papelera by viewModel.papelera.collectAsStateWithLifecycle()
+    val eliminada by viewModel.eliminada.collectAsStateWithLifecycle()
+    val historial by viewModel.historial.collectAsStateWithLifecycle()
+    var verCategorias by rememberSaveable { mutableStateOf(false) }
+    var verPapelera by rememberSaveable { mutableStateOf(false) }
+    val mensajes = remember { SnackbarHostState() }
+    LaunchedEffect(eliminada) {
+        val borrada = eliminada ?: return@LaunchedEffect
+        val respuesta = mensajes.showSnackbar("Tarea eliminada", "Deshacer", duration = SnackbarDuration.Long)
+        if (respuesta == SnackbarResult.ActionPerformed) viewModel.restaurar(borrada.id)
+        viewModel.eliminadaAtendida(borrada)
+    }
     val carpeta = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::elegirCarpeta)
     }
@@ -132,7 +157,10 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         onConHechas = viewModel::mostrarHechas,
         onAbrirMenu = { alcance.launch { menu.open() } },
         onNueva = formulario::abrirNueva,
-        onEliminar = { idParaBorrar = it.id },
+        // Con papelera no hace falta preguntar: se puede deshacer.
+        onEliminar = {
+            if (Funcion.PAPELERA in funciones) viewModel.borrar(it.id) else idParaBorrar = it.id
+        },
         onEditar = formulario::abrirEdicion,
         onMarcar = viewModel::marcar,
         enResumen = enResumen,
@@ -140,6 +168,11 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         alarmasExactas = alarmasExactas,
         onAlarmas = { Permisos.abrirAlarmas(context) },
         repetir = Funcion.REPETIR in funciones,
+        categorias = if (Funcion.CATEGORIAS in funciones) categorias else emptyList(),
+        onHistorial = if (Funcion.HISTORIAL in funciones) viewModel::verHistorial else null,
+        busqueda = busqueda,
+        onBusqueda = if (Funcion.BUSCADOR in funciones) viewModel::buscar else null,
+        mensajes = mensajes,
     ) {
         MenuOpciones(
             tema = tema,
@@ -177,8 +210,21 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
             },
             estadoCopia = estadoCopia,
             onCarpeta = { elegirCarpeta() },
+            categorias = categorias,
+            categoriaFiltrada = categoriaFiltrada,
+            onCategoriaFiltrada = viewModel::filtrarPorCategoria,
+            onCategorias = {
+                alcance.launch { menu.close() }
+                verCategorias = true
+            },
+            onPapelera = {
+                alcance.launch { menu.close() }
+                verPapelera = true
+            },
         )
     }
+
+    BackHandler(enabled = busqueda != null) { viewModel.buscar(null) }
 
     // Después de la pantalla, para que tenga preferencia sobre lo que haya en ella.
     BackHandler(enabled = menu.isOpen || menu.targetValue == DrawerValue.Open) {
@@ -195,13 +241,34 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         )
     }
 
+    if (verCategorias) {
+        DialogoCategorias(
+            categorias,
+            onGuardar = viewModel::guardarCategoria,
+            onBorrar = viewModel::borrarCategoria,
+            onCerrar = { verCategorias = false },
+        )
+    }
+
+    if (verPapelera) {
+        DialogoPapelera(
+            papelera,
+            onRestaurar = { viewModel.restaurar(it.id) },
+            onBorrar = { viewModel.borrarDefinitivo(it.id) },
+            onVaciar = viewModel::vaciarPapelera,
+            onCerrar = { verPapelera = false },
+        )
+    }
+
+    historial?.let { DialogoHistorial(it.titulo, it.veces, formato, viewModel::cerrarHistorial) }
+
     if (formulario.abierto) {
         DialogoTarea(
             formulario,
             formato,
-            onGuardar = { guardar(context, formulario, viewModel, Funcion.REPETIR in funciones) },
-            repetir = Funcion.REPETIR in funciones,
-            selectoresOscuros = Funcion.SELECTORES_OSCUROS in funciones,
+            funciones = funciones,
+            categorias = categorias,
+            onGuardar = { guardar(context, formulario, viewModel, funciones) },
         )
     }
 
@@ -240,29 +307,55 @@ fun PantallaPrincipal(
     alarmasExactas: Boolean = true,
     onAlarmas: () -> Unit = {},
     repetir: Boolean = true,
+    categorias: List<Categoria> = emptyList(),
+    onHistorial: ((Task) -> Unit)? = null,
+    busqueda: String? = null,
+    onBusqueda: ((String?) -> Unit)? = null,
+    mensajes: SnackbarHostState? = null,
     contenidoMenu: @Composable () -> Unit,
 ) {
     val seguro = zonaSegura
     ModalNavigationDrawer(drawerState = menu, drawerContent = contenidoMenu) {
         Scaffold(
             contentWindowInsets = seguro,
+            snackbarHost = { mensajes?.let { SnackbarHost(it) } },
             topBar = {
                 TopAppBar(
-                    title = { TituloDeBarra("Gestor de Tareas") },
+                    title = {
+                        if (busqueda != null && onBusqueda != null) {
+                            CampoBusqueda(busqueda, onBusqueda)
+                        } else {
+                            TituloDeBarra("Gestor de Tareas")
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = onAbrirMenu) {
                             Icon(Icons.Default.Menu, contentDescription = "Abrir menú")
                         }
                     },
                     actions = {
-                        Row(
+                        if (onBusqueda != null) {
+                            IconButton(onClick = { onBusqueda(if (busqueda == null) "" else null) }) {
+                                if (busqueda == null) {
+                                    Icon(Icons.Default.Search, contentDescription = "Buscar")
+                                } else {
+                                    Icon(Icons.Default.Close, contentDescription = "Cerrar la búsqueda")
+                                }
+                            }
+                        }
+                        // Mientras se busca, el campo necesita el sitio de la casilla.
+                        if (busqueda == null) Row(
                             modifier = Modifier
                                 .toggleable(value = conHechas, role = Role.Checkbox, onValueChange = onConHechas)
-                                .padding(end = 16.dp),
+                                .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // Con el margen ocupa los 48 dp de una casilla que se pulsa por sí sola.
-                            Checkbox(checked = conHechas, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                            Checkbox(
+                                checked = conHechas,
+                                onCheckedChange = null,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                            )
                             Text("Hechas")
                         }
                     },
@@ -290,6 +383,10 @@ fun PantallaPrincipal(
                             enResumen = tarea.id in enResumen,
                             pospuestaHasta = pospuestas[tarea.id],
                             repetir = repetir,
+                            categoria = categorias.find { it.id == tarea.categoria },
+                            onHistorial = onHistorial
+                                ?.takeIf { tarea.repeticion != 0 }
+                                ?.let { { it(tarea) } },
                         )
                     }
                     item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -297,6 +394,19 @@ fun PantallaPrincipal(
             }
         }
     }
+}
+
+@Composable
+private fun CampoBusqueda(texto: String, onCambio: (String) -> Unit) {
+    val foco = remember { FocusRequester() }
+    LaunchedEffect(Unit) { foco.requestFocus() }
+    TextField(
+        value = texto,
+        onValueChange = onCambio,
+        modifier = Modifier.fillMaxWidth().focusRequester(foco),
+        placeholder = { Text("Buscar") },
+        singleLine = true,
+    )
 }
 
 /** Con letra grande, sitio para el título en dos líneas. */
@@ -350,7 +460,7 @@ private fun abrir(context: Context, error: String, lanzar: () -> Unit) = try {
     Avisador.mostrar(context, error)
 }
 
-private fun guardar(context: Context, formulario: Formulario, viewModel: TaskViewModel, repetir: Boolean) {
+private fun guardar(context: Context, formulario: Formulario, viewModel: TaskViewModel, funciones: Set<Funcion>) {
     val titulo = formulario.titulo.text
     if (titulo.isBlank()) {
         Avisador.mostrar(context, "El título no puede estar vacío")
@@ -359,29 +469,39 @@ private fun guardar(context: Context, formulario: Formulario, viewModel: TaskVie
     val descripcion = formulario.descripcion.text
     val preaviso = preavisoEnMs(formulario.dias, formulario.horas, formulario.minutos)
     var repeticion = formulario.repeticion
-    if (!repeticion.admitePreaviso(preaviso)) {
-        if (repetir) {
+    val cada = (formulario.cada.toIntOrNull() ?: 1).coerceIn(Repeticion.INTERVALOS)
+    // Si los días no se ven, una fecha elegida a mano se respeta tal cual.
+    val ocultos = Funcion.REPETIR !in funciones || Funcion.FLEXIBLE !in funciones
+    val cambiada = formulario.vencimiento != formulario.vencimientoInicial
+    val dias = if (ocultos && cambiada) 0 else formulario.diasSemana
+    if (!formulario.sinFecha && !repeticion.admitePreaviso(preaviso, cada, dias)) {
+        if (Funcion.REPETIR in funciones) {
             Avisador.mostrar(context, "El preaviso tiene que ser menor que la repetición")
             return
         }
         // Apagadas no se ve el selector: la repetición guardada ya no vale con este preaviso.
         repeticion = Repeticion.NINGUNA
     }
+    val extra = Extra(formulario.categoria, formulario.sinFecha, formulario.fija, cada, dias)
     val id = formulario.editandoId
     if (id == null) {
         viewModel.crear(
-            formulario.sesion, titulo, descripcion, formulario.vencimiento, preaviso, repeticion.valor,
+            formulario.sesion, titulo, descripcion, formulario.vencimiento, preaviso, repeticion.valor, extra,
         )
     } else {
         viewModel.editar(
             formulario.sesion, id, titulo, descripcion, formulario.vencimiento, preaviso, repeticion.valor,
-            formulario.vencimientoInicial,
+            formulario.vencimientoInicial, extra,
         )
     }
 }
 
 @Composable
-internal fun DialogoBorrar(onConfirmar: () -> Unit, onCancelar: () -> Unit) {
+internal fun DialogoBorrar(
+    onConfirmar: () -> Unit,
+    onCancelar: () -> Unit,
+    pregunta: String = "¿Estás seguro de que quieres eliminar esta tarea?",
+) {
     AlertDialog(
         onDismissRequest = onCancelar,
         confirmButton = {
@@ -403,7 +523,7 @@ internal fun DialogoBorrar(onConfirmar: () -> Unit, onCancelar: () -> Unit) {
         },
         text = {
             Text(
-                "⚠️ ¿Estás seguro de que quieres eliminar esta tarea?",
+                "⚠️ $pregunta",
                 color = coloresPropios.borrarTexto,
                 style = MaterialTheme.typography.bodyMedium,
             )

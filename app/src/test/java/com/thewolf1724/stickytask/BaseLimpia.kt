@@ -23,7 +23,8 @@ class BaseLimpia : ExternalResource() {
         val app: Application = ApplicationProvider.getApplicationContext()
         // Las pruebas no salen a la red al abrir la aplicación.
         MarcasLocales(app).buscarSolo = false
-        base = Room.inMemoryDatabaseBuilder(app, TaskDatabase::class.java).build()
+        base = Room.inMemoryDatabaseBuilder(app, TaskDatabase::class.java)
+            .addCallback(TaskDatabase.AL_CREAR).build()
         TaskDatabase::class.java.getDeclaredField("instancia").apply { isAccessible = true }
             .set(null, base)
         // La fábrica de ViewModel es única y se queda con la aplicación de la primera prueba.

@@ -7,6 +7,11 @@ object Limites {
     const val DESCRIPCION = 10_000
     const val TAREAS = 5_000
     const val BYTES = 5 * 1024 * 1024
+    const val CATEGORIAS = 20
+    const val NOMBRE_CATEGORIA = 30
+
+    /** Las veces que se guardan de cada tarea repetitiva. */
+    const val HISTORIAL = 100
 
     /** Los años que deja elegir el selector de Android, de 1900 a 2100, con un día de margen por la zona horaria. */
     val FECHAS = -2_209_075_200_000L..4_134_067_200_000L

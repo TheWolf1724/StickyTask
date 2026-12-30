@@ -84,7 +84,11 @@ object Notificaciones {
     @SuppressLint("MissingPermission") // Lo comprueba permitidas().
     fun mostrar(context: Context, task: Task, enSilencio: Boolean, confirmar: Confirmacion? = null) {
         if (!permitidas(context)) return
-        val fecha = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("es-ES")).format(Date(task.dueDate))
+        val fecha = if (task.sinFecha) {
+            "Sin fecha"
+        } else {
+            SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("es-ES")).format(Date(task.dueDate))
+        }
         val descripcion = task.description?.takeUnless { it.isBlank() } ?: "No hay descripción"
 
         val elegir = confirmar?.accion == AccionTarea.POSPONER &&
@@ -140,6 +144,9 @@ object Notificaciones {
     /** Para la alarma que repone los botones si no se contesta. */
     fun caducidad(context: Context, id: Long, token: Long): PendingIntent =
         boton(context, AccionesReceiver.CADUCAR, id, token)
+
+    /** Para la alarma que quita del widget la confirmación sin contestar. */
+    fun caducidadWidget(context: Context): PendingIntent = boton(context, AccionesReceiver.WIDGET_CADUCAR, 0)
 
     /**
      * Token de lo que pregunta ahora la notificación de la tarea; null si no pregunta nada. Lo guarda la propia

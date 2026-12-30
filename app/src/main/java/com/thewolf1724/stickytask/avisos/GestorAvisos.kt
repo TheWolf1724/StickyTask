@@ -11,10 +11,12 @@ import android.util.Log
 import com.thewolf1724.stickytask.datos.Completado
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
+import com.thewolf1724.stickytask.datos.PorConfirmar
 import com.thewolf1724.stickytask.datos.Pospuesta
 import com.thewolf1724.stickytask.datos.TaskDatabase
 import com.thewolf1724.stickytask.ui.Permisos
 import com.thewolf1724.stickytask.widget.WidgetTareas
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,9 +55,10 @@ object GestorAvisos {
     suspend fun revisarTodas(context: Context, motivo: Motivo) = cerrojo.withLock { repartir(context, null, motivo) }
 
     /** Bajo el mismo cerrojo que los cambios, para no pintar una lista ya vieja. */
-    suspend fun pintarWidget(context: Context) = cerrojo.withLock {
+    suspend fun pintarWidget(context: Context) = cerrojo.withLock { pintar(context) }
+
+    private suspend fun pintar(context: Context) =
         WidgetTareas.actualizar(context, TaskDatabase.dao(context).pendientes())
-    }
 
     /** Pone al día los avisos de [ids], o los de todas las tareas si es null. */
     private suspend fun repartir(context: Context, ids: List<Long>?, motivo: Motivo) {
@@ -184,8 +187,7 @@ object GestorAvisos {
         if (tarea == null || tarea.done) return@withLock retirar(context, setOf(id.toInt()))
         when (accion) {
             AccionTarea.HECHA -> {
-                val repetir = MarcasLocales(context).activa(Funcion.REPETIR)
-                if (dao.completar(id, tarea.dueDate, repetir, System.currentTimeMillis()) != Completado.Nada) {
+                if (completar(context, id, tarea.dueDate) != Completado.Nada) {
                     repartir(context, listOf(id), Motivo.GUARDADA)
                 }
             }
@@ -197,6 +199,69 @@ object GestorAvisos {
         }
         // Lo último: si algo ha fallado antes, la alarma repondrá los botones.
         context.getSystemService(AlarmManager::class.java).cancel(Notificaciones.caducidad(context, id, token))
+    }
+
+    /** La única forma de dar por hecha una tarea, venga de la aplicación, de la notificación o del widget. */
+    suspend fun completar(context: Context, id: Long, vence: Long): Completado {
+        val marcas = MarcasLocales(context)
+        return TaskDatabase.dao(context).completar(
+            id,
+            vence,
+            repetir = marcas.activa(Funcion.REPETIR),
+            ahora = System.currentTimeMillis(),
+            apuntar = marcas.activa(Funcion.HISTORIAL),
+        )
+    }
+
+    /**
+     * «Hecha» en el widget, con los mismos dos toques que en la notificación. [vence] es la fecha que enseñaba
+     * la fila: si la tarea ya es otra, no se toca. Devuelve true si la ha dado por hecha.
+     */
+    suspend fun hechaEnWidget(context: Context, id: Long, vence: Long): Boolean = cerrojo.withLock {
+        val marcas = MarcasLocales(context)
+        if (!marcas.activa(Funcion.WIDGET) || !marcas.activa(Funcion.WIDGET_HECHA) || bloqueado(context)) {
+            return@withLock false
+        }
+        val ahora = SystemClock.elapsedRealtime()
+        val pedida = marcas.porConfirmar?.takeIf { it.id == id && it.vigente(ahora, PLAZO_CONFIRMAR) }
+        if (pedida == null) {
+            val hasta = ahora + PLAZO_CONFIRMAR
+            marcas.porConfirmar = PorConfirmar(id, hasta)
+            pintar(context)
+            programar(context, AlarmManager.ELAPSED_REALTIME, hasta, Notificaciones.caducidadWidget(context))
+            if (!Permisos.alarmasExactas(context)) {
+                alcance.launch {
+                    delay(PLAZO_CONFIRMAR)
+                    try {
+                        caducarWidget(context)
+                    } catch (e: Exception) {
+                        Log.e("GestorAvisos", "No se pudo reponer el widget", e)
+                    }
+                }
+            }
+            return@withLock false
+        }
+        if (ahora < pedida.hasta - PLAZO_CONFIRMAR + ESPERA_CONFIRMAR) return@withLock false
+        marcas.porConfirmar = null
+        val hecho = completar(context, id, vence) != Completado.Nada
+        // El cambio ya está guardado: si fallan los avisos, la copia tiene que hacerse igual.
+        try {
+            repartir(context, listOf(id), if (hecho) Motivo.GUARDADA else Motivo.APERTURA)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("GestorAvisos", "No se pudo poner al día el aviso", e)
+        }
+        hecho
+    }
+
+    /** Se acaba el plazo para confirmar en el widget. */
+    suspend fun caducarWidget(context: Context) = cerrojo.withLock {
+        val marcas = MarcasLocales(context)
+        if (marcas.porConfirmar?.vigente(SystemClock.elapsedRealtime(), PLAZO_CONFIRMAR) == false) {
+            marcas.porConfirmar = null
+        }
+        pintar(context)
     }
 
     /** Con el móvil bloqueado los botones no hacen nada, aunque algún sistema llegara a mostrarlos. */

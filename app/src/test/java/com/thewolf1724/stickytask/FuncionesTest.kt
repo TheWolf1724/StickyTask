@@ -238,7 +238,7 @@ class FuncionesTest {
             it.version = 1
         }
         val migrada = Room.databaseBuilder(app, TaskDatabase::class.java, "migracion_db")
-            .addMigrations(TaskDatabase.MIGRACION_1_2).build()
+            .addMigrations(TaskDatabase.MIGRACION_1_2, TaskDatabase.MIGRACION_2_3).build()
         try {
             assertEquals(
                 listOf(

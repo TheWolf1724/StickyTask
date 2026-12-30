@@ -1,6 +1,7 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask
 
+import com.thewolf1724.stickytask.datos.Funcion
 import android.app.AlarmManager
 import android.app.Application
 import android.app.DatePickerDialog
@@ -177,6 +178,8 @@ class CrearTareaTest {
     @Test
     fun `una tarea se crea, se edita, se marca y se elimina con su alarma al dia`() {
         preparar()
+        // Con la papelera encendida no hay pregunta: eso se prueba aparte.
+        MarcasLocales(ApplicationProvider.getApplicationContext()).cambiar(Funcion.PAPELERA, false)
         ActivityScenario.launch(MainActivity::class.java).use {
             pantalla.onNodeWithContentDescription("Añadir tarea").performClick()
             pulsar("Guardar")

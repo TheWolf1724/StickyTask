@@ -31,6 +31,18 @@ class AccionesReceiver : BroadcastReceiver() {
         val token = intent.getLongExtra(GestorAvisos.EXTRA_TOKEN, 0)
         val accion = intent.action ?: return
         if (id == -1L) return
+        if (accion == WIDGET_CADUCAR) return enSegundoPlano { GestorAvisos.caducarWidget(context) }
+        if (accion == WIDGET_HECHA) {
+            // Aquí el «token» es la fecha que enseñaba la fila.
+            return enSegundoPlano {
+                var hecha = false
+                try {
+                    hecha = GestorAvisos.hechaEnWidget(context, id, token)
+                } finally {
+                    if (hecha) CopiaAutomatica.tras(context)
+                }
+            }
+        }
         val tarea = AccionTarea.entries.find { accion == PEDIR + it.name || accion == CONFIRMAR + it.name }
         val plazo = Plazo.entries.find { accion == PLAZO + it.name }
         enSegundoPlano {
@@ -56,6 +68,8 @@ class AccionesReceiver : BroadcastReceiver() {
         const val PLAZO = "com.thewolf1724.stickytask.PLAZO_"
         const val CANCELAR = "com.thewolf1724.stickytask.CANCELAR"
         const val CADUCAR = "com.thewolf1724.stickytask.CADUCAR"
+        const val WIDGET_HECHA = "com.thewolf1724.stickytask.WIDGET_HECHA"
+        const val WIDGET_CADUCAR = "com.thewolf1724.stickytask.WIDGET_CADUCAR"
     }
 }
 

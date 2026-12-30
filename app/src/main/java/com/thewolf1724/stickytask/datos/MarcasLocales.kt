@@ -16,6 +16,12 @@ data class Pospuesta(val hasta: Long, val avisada: Boolean = false, val tope: Lo
 
 private const val UNA_HORA = 60 * 60 * 1000L
 
+/** [hasta] va en tiempo desde el arranque. */
+data class PorConfirmar(val id: Long, val hasta: Long) {
+    /** El reloj vuelve a cero al reiniciar: lo que quede más lejos que [plazo] es de antes. */
+    fun vigente(ahora: Long, plazo: Long): Boolean = ahora < hasta && hasta - ahora <= plazo
+}
+
 /**
  * Datos que solo valen para este móvil. Van en un fichero aparte, excluido de la copia de seguridad
  * (backup_rules.xml y data_extraction_rules.xml): en un móvil nuevo hay que volver a dar los permisos.
@@ -50,6 +56,17 @@ class MarcasLocales(context: Context) {
         putLong("copia_instante", instante)
         putBoolean("copia_fallo", fallo)
     }
+
+    /** La tarea cuyo «Hecha» del widget está por confirmar; null si no hay ninguna. */
+    var porConfirmar: PorConfirmar?
+        get() {
+            val id = valores.getLong("widget_id", 0)
+            return if (id == 0L) null else PorConfirmar(id, valores.getLong("widget_hasta", 0))
+        }
+        set(valor) = valores.edit(commit = true) {
+            putLong("widget_id", valor?.id ?: 0)
+            putLong("widget_hasta", valor?.hasta ?: 0)
+        }
 
     /** Buscar actualizaciones al abrir la aplicación. */
     var buscarSolo: Boolean

@@ -15,12 +15,16 @@ import com.thewolf1724.stickytask.avisos.GestorAvisos
 import com.thewolf1724.stickytask.avisos.Motivo
 import com.thewolf1724.stickytask.avisos.Notificaciones
 import com.thewolf1724.stickytask.avisos.repartirAvisos
+import com.thewolf1724.stickytask.datos.Categoria
 import com.thewolf1724.stickytask.datos.Completado
 import com.thewolf1724.stickytask.datos.CopiaAutomatica
 import com.thewolf1724.stickytask.datos.CopiaJson
 import com.thewolf1724.stickytask.datos.CopiaRechazada
 import com.thewolf1724.stickytask.datos.Funcion
+import com.thewolf1724.stickytask.datos.Limites
 import com.thewolf1724.stickytask.datos.MarcasLocales
+import com.thewolf1724.stickytask.datos.Repeticion
+import com.thewolf1724.stickytask.datos.SIN_FECHA
 import com.thewolf1724.stickytask.datos.Task
 import com.thewolf1724.stickytask.datos.TaskDatabase
 import java.io.FileNotFoundException
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.retryWhen
@@ -49,11 +54,47 @@ enum class FilterType(val description: String) {
     OVERDUE("Atrasadas"),
 }
 
-fun filtrar(tareas: List<Task>, conHechas: Boolean, filtro: FilterType, ahora: Long): List<Task> = tareas.filter {
-    (conHechas || !it.done) && when (filtro) {
-        FilterType.ALL -> true
-        FilterType.PENDING -> it.dueDate >= ahora
-        FilterType.OVERDUE -> it.dueDate < ahora
+/** [categoria] 0 es cualquiera; [texto] se busca en el título y la descripción, sin distinguir acentos. */
+fun filtrar(
+    tareas: List<Task>,
+    conHechas: Boolean,
+    filtro: FilterType,
+    ahora: Long,
+    categoria: Long = 0,
+    texto: String = "",
+): List<Task> {
+    val buscado = llano(texto.trim())
+    return tareas.filter {
+        (conHechas || !it.done) &&
+            (categoria == 0L || it.categoria == categoria) &&
+            (buscado.isEmpty() || buscado in llano(it.title) || buscado in llano(it.description.orEmpty())) &&
+            when (filtro) {
+                FilterType.ALL -> true
+                FilterType.PENDING -> it.dueDate >= ahora
+                FilterType.OVERDUE -> it.dueDate < ahora
+            }
+    }
+}
+
+/** Lo que se acaba de mandar a la papelera y todavía se puede deshacer. */
+class Eliminada(val id: Long, val instante: Long)
+
+/** El historial que se está enseñando. */
+class HistorialDe(val titulo: String, val veces: List<Long>)
+
+/** Lo del formulario que no tienen todas las tareas. */
+data class Extra(
+    val categoria: Long = 0,
+    val sinFecha: Boolean = false,
+    val fija: Boolean = false,
+    val cada: Int = 1,
+    val diasSemana: Int = 0,
+) {
+    /** El vencimiento que se guarda: en una semanal con días, el primero de ellos desde el elegido. */
+    fun vence(elegido: Long, repeticion: Int): Long = when {
+        sinFecha -> SIN_FECHA
+        repeticion != Repeticion.SEMANAL.valor || diasSemana == 0 -> elegido
+        else -> Repeticion.SEMANAL.siguiente(elegido, elegido - 1, dias = diasSemana)
     }
 }
 
@@ -86,8 +127,27 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         true
     }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    val tareas: StateFlow<List<Task>> = combine(todas, _conHechas, _filtro, ahora, ::filtrar)
+    private val _categoriaFiltrada = MutableStateFlow(0L)
+    val categoriaFiltrada = _categoriaFiltrada.asStateFlow()
+
+    /** null con el buscador cerrado. */
+    private val _busqueda = MutableStateFlow<String?>(null)
+    val busqueda = _busqueda.asStateFlow()
+
+    val categorias: StateFlow<List<Categoria>> = dao.observarCategorias()
+        .catch { Log.e(REGISTRO, "No se pueden leer las categorías", it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val papelera: StateFlow<List<Task>> = dao.observarPapelera()
+        .catch { Log.e(REGISTRO, "No se puede leer la papelera", it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val visibles = combine(todas, _conHechas, _filtro, ahora, ::filtrar)
+
+    val tareas: StateFlow<List<Task>> =
+        combine(visibles, ahora, _categoriaFiltrada, _busqueda) { lista, instante, categoria, texto ->
+            filtrar(lista, true, FilterType.ALL, instante, categoria, texto.orEmpty())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val marcas = MarcasLocales(application)
 
@@ -120,7 +180,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         aplicarComponente(contexto, funcion, activa)
         when (funcion) {
             // Para que el widget se entere.
-            Funcion.WIDGET -> revisarAvisos()
+            Funcion.WIDGET, Funcion.WIDGET_HECHA -> revisarAvisos()
+            // Lo que no se ve no puede seguir filtrando.
+            Funcion.CATEGORIAS -> _categoriaFiltrada.value = 0
+            Funcion.BUSCADOR -> _busqueda.value = null
             Funcion.COPIA -> if (activa) copiarAhora()
             else -> Unit
         }
@@ -188,6 +251,37 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         _filtro.value = tipo
     }
 
+    fun filtrarPorCategoria(id: Long) {
+        _categoriaFiltrada.value = id
+    }
+
+    fun buscar(texto: String?) {
+        _busqueda.value = texto
+    }
+
+    fun guardarCategoria(categoria: Categoria) = trabajar("No se ha podido guardar la categoría") {
+        if (!dao.guardarCategoria(categoria)) return@trabajar "Ya hay una categoría con ese nombre o no caben más"
+        copiar(null)
+    }
+
+    fun borrarCategoria(categoria: Categoria) = trabajar("No se ha podido borrar la categoría") {
+        dao.borrarCategoria(categoria)
+        if (_categoriaFiltrada.value == categoria.id) _categoriaFiltrada.value = 0
+        copiar("Categoría borrada")
+    }
+
+    private val _historial = MutableStateFlow<HistorialDe?>(null)
+    val historial = _historial.asStateFlow()
+
+    fun verHistorial(tarea: Task) = trabajar("No se puede leer el historial") {
+        _historial.value = HistorialDe(tarea.title, dao.historial(tarea.id).map { it.instante })
+        null
+    }
+
+    fun cerrarHistorial() {
+        _historial.value = null
+    }
+
     private val _avisosActivos = MutableStateFlow(Notificaciones.activas(application))
 
     /** false si Android tiene bloqueadas las notificaciones de las tareas. */
@@ -199,6 +293,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val alarmasExactas: StateFlow<Boolean> = _alarmasExactas.asStateFlow()
 
     fun revisarAvisos() {
+        trabajar("No se ha podido limpiar la papelera") {
+            dao.purgar(System.currentTimeMillis() - CADUCIDAD_PAPELERA)
+            null
+        }
         _avisosActivos.value = Notificaciones.activas(contexto)
         _estadoCopia.value = textoCopia()
         _alarmasExactas.value = Permisos.alarmasExactas(contexto)
@@ -231,14 +329,21 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         vencimiento: Long,
         preaviso: Long,
         repeticion: Int = 0,
+        extra: Extra = Extra(),
     ) = guardar(sesion) {
+        val vence = extra.vence(vencimiento, repeticion)
+        val repite = repeticion != 0 && !extra.sinFecha
         val nueva = Task(
             title = titulo,
             description = descripcion,
-            dueDate = vencimiento,
-            notifyBefore = preaviso,
-            repeticion = repeticion,
-            ancla = if (repeticion == 0) 0 else vencimiento,
+            dueDate = vence,
+            notifyBefore = if (extra.sinFecha) 0 else preaviso,
+            repeticion = if (repite) repeticion else 0,
+            ancla = if (repite) vence else 0,
+            categoria = extra.categoria,
+            fija = extra.sinFecha && extra.fija,
+            cada = if (repite) extra.cada else 1,
+            diasSemana = if (repite && repeticion == Repeticion.SEMANAL.valor) extra.diasSemana else 0,
         )
         val id = dao.insertarSiEsUnica(nueva) ?: return@guardar YA_EXISTE
         _guardada.value = sesion
@@ -254,22 +359,29 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         preaviso: Long,
         repeticion: Int = 0,
         vencimientoInicial: Long? = null,
+        extra: Extra = Extra(),
     ) = guardar(sesion) {
         val actual = dao.porId(id) ?: return@guardar "Esta tarea ya no existe"
         // Si no se ha tocado la fecha, vale la de ahora: desde la notificación puede haber avanzado.
-        val vence = if (vencimiento == vencimientoInicial) actual.dueDate else vencimiento
+        val elegida = if (vencimiento == vencimientoInicial && !actual.sinFecha) actual.dueDate else vencimiento
+        val repite = repeticion != 0 && !extra.sinFecha
+        val cada = if (repite) extra.cada else 1
+        val dias = if (repite && repeticion == Repeticion.SEMANAL.valor) extra.diasSemana else 0
+        val vence = extra.vence(elegida, repeticion)
+        // Si no cambian ni la fecha ni la repetición, se sigue contando desde donde se empezó.
+        val igual = repeticion == actual.repeticion && cada == actual.cada && dias == actual.diasSemana &&
+            vence == actual.dueDate && actual.ancla != 0L
         val cambiada = actual.copy(
             title = titulo,
             description = descripcion,
             dueDate = vence,
-            notifyBefore = preaviso,
-            repeticion = repeticion,
-            // Si no cambian ni la fecha ni la repetición, se sigue contando desde donde se empezó.
-            ancla = when {
-                repeticion == 0 -> 0
-                repeticion == actual.repeticion && vence == actual.dueDate && actual.ancla != 0L -> actual.ancla
-                else -> vence
-            },
+            notifyBefore = if (extra.sinFecha) 0 else preaviso,
+            repeticion = if (repite) repeticion else 0,
+            ancla = if (!repite) 0 else if (igual) actual.ancla else vence,
+            categoria = extra.categoria,
+            fija = extra.sinFecha && extra.fija,
+            cada = cada,
+            diasSemana = dias,
         )
         if (!dao.actualizarSiEsUnica(cambiada)) return@guardar YA_EXISTE
         _guardada.value = sesion
@@ -294,8 +406,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
             dao.marcar(tarea.id, false)
             return@trabajar conAviso(listOf(tarea.id), "Tarea deshecha")
         }
-        val repetir = marcas.activa(Funcion.REPETIR)
-        when (val hecho = dao.completar(tarea.id, tarea.dueDate, repetir, System.currentTimeMillis())) {
+        when (val hecho = GestorAvisos.completar(contexto, tarea.id, tarea.dueDate)) {
             Completado.Nada -> null
             Completado.Hecha -> conAviso(listOf(tarea.id), "Tarea hecha")
             is Completado.Repetida -> {
@@ -305,9 +416,42 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _eliminada = MutableStateFlow<Eliminada?>(null)
+
+    /** La última mandada a la papelera, mientras se ofrezca deshacerlo. */
+    val eliminada = _eliminada.asStateFlow()
+
+    /** A la papelera si está encendida; si no, del todo. */
     fun borrar(id: Long) = trabajar("No se ha podido eliminar la tarea") {
+        if (marcas.activa(Funcion.PAPELERA)) {
+            val instante = System.currentTimeMillis()
+            dao.aPapelera(id, instante)
+            _eliminada.value = Eliminada(id, instante)
+            // El mensaje es el propio «Deshacer»; solo se avisa si algo ha fallado.
+            conAviso(listOf(id), "Tarea eliminada").takeUnless { it == "Tarea eliminada" }
+        } else {
+            dao.borrar(id)
+            conAviso(listOf(id), "Tarea eliminada")
+        }
+    }
+
+    fun eliminadaAtendida(atendida: Eliminada) {
+        _eliminada.compareAndSet(atendida, null)
+    }
+
+    fun restaurar(id: Long) = trabajar("No se ha podido recuperar la tarea") {
+        if (dao.restaurar(id) == 0) return@trabajar "Esa tarea ya se había borrado del todo"
+        conAviso(listOf(id), "Tarea recuperada")
+    }
+
+    fun borrarDefinitivo(id: Long) = trabajar("No se ha podido borrar la tarea") {
         dao.borrar(id)
-        conAviso(listOf(id), "Tarea eliminada")
+        "Borrada"
+    }
+
+    fun vaciarPapelera() = trabajar("No se ha podido vaciar la papelera") {
+        dao.purgar(Long.MAX_VALUE)
+        "Papelera vacía"
     }
 
     /** Con el cambio ya guardado, pone al día los avisos; si eso falla, lo dice sin dar por perdido el cambio. */
@@ -321,14 +465,20 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
             Log.e(REGISTRO, "No se pudo poner al día el aviso", e)
             "$hecho, pero su aviso no se ha podido poner al día"
         }
+        return copiar(mensaje)!!
+    }
+
+    /** La copia automática tras un cambio; devuelve [mensaje], añadiendo que ha fallado si es así. */
+    private suspend fun copiar(mensaje: String?): String? {
         val copiada = CopiaAutomatica.tras(contexto)
         _estadoCopia.value = textoCopia()
-        return if (copiada) mensaje else "$mensaje. La copia automática ha fallado"
+        if (copiada) return mensaje
+        return listOfNotNull(mensaje, "La copia automática ha fallado").joinToString(". ")
     }
 
     fun exportar(destino: Uri) = trabajar("Error al exportar") {
         val tareas = dao.todas()
-        val json = CopiaJson.escribir(tareas).toByteArray()
+        val json = CopiaJson.escribir(tareas, dao.categorias(), dao.todoElHistorial()).toByteArray()
         // "wt" vacía el fichero antes de escribir; con "w" podrían quedar restos de una copia más larga.
         val salida = contexto.contentResolver.openOutputStream(destino, "wt") ?: throw FileNotFoundException()
         salida.use { it.write(json) }
@@ -339,16 +489,19 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun importar(origen: Uri) = trabajar("Error al importar") {
         val entrada = contexto.contentResolver.openInputStream(origen) ?: throw FileNotFoundException()
         val leidas = try {
-            entrada.use(CopiaJson::leer)
+            entrada.use(CopiaJson::leerCompleta)
         } catch (e: CopiaRechazada) {
             return@trabajar "No se ha importado nada: ${e.causa}"
         }
-        val ids = dao.insertarNuevas(leidas)
+        val ids = dao.importar(leidas)
         val repetidas = leidas.size - ids.size
+        val hay = dao.categorias().map { it.nombre.lowercase() }.toSet()
+        val sinSitio = leidas.any { it.categoria != null && it.categoria.lowercase() !in hay }
+        val mensaje = if (repetidas == 0) "Importación completada"
+        else "Importación completada, $repetidas/${leidas.size} tareas repetidas"
         conAviso(
             ids,
-            if (repetidas == 0) "Importación completada"
-            else "Importación completada, $repetidas/${leidas.size} tareas repetidas",
+            if (sinSitio) "$mensaje. Hay tareas sin categoría: no caben más de ${Limites.CATEGORIAS}" else mensaje,
         )
     }
 
@@ -377,5 +530,6 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         const val REGISTRO = "TaskViewModel"
         const val DOBLE_TOQUE = 1_500L
         const val YA_EXISTE = "Ya existe una tarea idéntica"
+        const val CADUCIDAD_PAPELERA = 30 * 24 * 60 * 60 * 1000L
     }
 }

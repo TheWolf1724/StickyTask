@@ -7,15 +7,19 @@ Jetpack Compose.
 ## Qué hace
 
 - Tareas con título, descripción, vencimiento y preaviso (días, horas y minutos).
+- Tareas sin fecha, que se quedan en la lista o, si quieres, como notificación fija.
+- Categorías con color (Casa, Trabajo y las que crees) y filtro por ellas.
+- Buscador por título y descripción.
 - Notificación persistente. En las versiones de Android que permiten descartarla, se vuelve a enviar en
   silencio mientras la tarea siga pendiente.
 - Botones «Hecha» y «Posponer» en la propia notificación, siempre con confirmación. Se puede posponer
   15 minutos, 1 hora o a mañana a las 9:00.
-- Tareas repetitivas: cada día, semana, mes o año. Al marcarla como hecha, la misma tarea pasa a la siguiente
-  fecha.
+- Tareas repetitivas: cada día, semana, mes o año, cada varios de ellos o ciertos días de la semana. Al
+  marcarla como hecha, la misma tarea pasa a la siguiente fecha y queda apuntada en su historial.
+- Papelera de 30 días, con «Deshacer» al eliminar.
 - Crear tareas desde el menú «Compartir» de otras aplicaciones, desde un botón en los ajustes rápidos o desde
   el widget.
-- Widget con las cinco próximas tareas.
+- Widget con las cinco próximas tareas, que se pueden marcar como hechas desde él.
 - Copia automática en la carpeta que elijas (desactivada de fábrica): un fichero por día y se guardan siete.
 - Cada una de estas funciones se puede apagar en el menú, en «Funciones».
 - Las notificaciones no aparecen en la pantalla de bloqueo.
