@@ -1,13 +1,13 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.avisos
 
+import com.thewolf1724.stickytask.datos.Registro
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import com.thewolf1724.stickytask.datos.Completado
 import com.thewolf1724.stickytask.datos.Deshacible
 import com.thewolf1724.stickytask.datos.Funcion
@@ -84,8 +84,15 @@ object GestorAvisos {
 
         // Con el cupo de alarmas lleno, el cambio puede meter una tarea en él o sacarla: se reparte de nuevo.
         // Cuentan también las vencidas: la que acaba de dispararse deja un hueco.
+        var fallidos = 0
+        fun aislando(accion: () -> Unit) = try {
+            accion()
+        } catch (e: RuntimeException) {
+            Registro.error("No se pudo poner un aviso", e)
+            fallidos++
+        }
         reparto.conAlarma.filter { it.id in revisadas || pendientes.size >= MAX_ALARMAS }
-            .forEach { programarAlarma(context, it.id, instanteDelAviso(it, pospuestas[it.id], ahora)) }
+            .forEach { aislando { programarAlarma(context, it.id, instanteDelAviso(it, pospuestas[it.id], ahora)) } }
 
         val conHueco = habiaResumen || reparto.enResumen.isNotEmpty()
         val avisadas = mutableMapOf<Long, Pospuesta>()
@@ -98,13 +105,16 @@ object GestorAvisos {
                     pospuesta?.avisada != false && instanteDelAviso(tarea, pospuesta, ahora) < ahora - RECIENTE
                 else -> continue
             }
-            Notificaciones.mostrar(context, tarea, enSilencio)
-            if (pospuesta?.avisada == false) avisadas[tarea.id] = pospuesta.copy(avisada = true)
+            aislando {
+                Notificaciones.mostrar(context, tarea, enSilencio)
+                if (pospuesta?.avisada == false) avisadas[tarea.id] = pospuesta.copy(avisada = true)
+            }
         }
         Notificaciones.resumir(context, reparto.enResumen.size)
         marcas.cambiarPospuestas(avisadas)
         // Todo cambio en las tareas pasa por aquí.
         WidgetTareas.actualizar(context, pendientes)
+        check(fallidos == 0) { "$fallidos avisos sin poner" }
     }
 
     /** Olvida lo pospuesto de las tareas cambiadas, hechas o borradas y devuelve lo que sigue valiendo. */
@@ -159,7 +169,7 @@ object GestorAvisos {
                 try {
                     descartarConfirmacion(context, id, token)
                 } catch (e: Exception) {
-                    Log.e("GestorAvisos", "No se pudieron reponer los botones", e)
+                    Registro.error("No se pudieron reponer los botones", e)
                 }
             }
         }
@@ -245,7 +255,7 @@ object GestorAvisos {
                     try {
                         caducarWidget(context)
                     } catch (e: Exception) {
-                        Log.e("GestorAvisos", "No se pudo reponer el widget", e)
+                        Registro.error("No se pudo reponer el widget", e)
                     }
                 }
             }
@@ -260,7 +270,7 @@ object GestorAvisos {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("GestorAvisos", "No se pudo poner al día el aviso", e)
+            Registro.error("No se pudo poner al día el aviso", e)
         }
         hecho
     }
@@ -294,7 +304,7 @@ object GestorAvisos {
                 alarmas.setExactAndAllowWhileIdle(reloj, instante, intent)
                 return
             } catch (e: SecurityException) {
-                Log.w("GestorAvisos", "Sin permiso de alarmas exactas", e)
+                Registro.error("Sin permiso de alarmas exactas", e)
             } catch (e: IllegalStateException) {
                 return avisarTope(e)
             }
@@ -302,6 +312,9 @@ object GestorAvisos {
         // Sin el permiso, el aviso puede retrasarse unos minutos, pero llega.
         try {
             alarmas.setAndAllowWhileIdle(reloj, instante, intent)
+        } catch (e: SecurityException) {
+            Registro.error("Android no deja programar la alarma", e)
+            throw e
         } catch (e: IllegalStateException) {
             avisarTope(e)
         }
@@ -309,7 +322,7 @@ object GestorAvisos {
 
     /** Red de seguridad por si un fabricante admite menos de [MAX_ALARMAS]. */
     private fun avisarTope(e: IllegalStateException) {
-        Log.w("GestorAvisos", "Demasiadas alarmas programadas", e)
+        Registro.error("Demasiadas alarmas programadas", e)
     }
 
     private fun cancelarAlarma(context: Context, id: Long) =

@@ -1,7 +1,11 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
-import android.content.ActivityNotFoundException
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.thewolf1724.stickytask.datos.Registro
+import java.io.IOException
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -113,6 +117,12 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     val historial by viewModel.historial.collectAsStateWithLifecycle()
     val deshacibles by viewModel.deshacibles.collectAsStateWithLifecycle()
     val sencillo by viewModel.sencillo.collectAsStateWithLifecycle()
+    val recienHecha by viewModel.recienHecha.collectAsStateWithLifecycle()
+    val fallo by viewModel.fallo.collectAsStateWithLifecycle()
+    val baseDanada by viewModel.baseDanada.collectAsStateWithLifecycle()
+    val cargada by viewModel.cargada.collectAsStateWithLifecycle()
+    val lecturaFallida by viewModel.lecturaFallida.collectAsStateWithLifecycle()
+    var verRegistro by rememberSaveable { mutableStateOf(false) }
     var verCategorias by rememberSaveable { mutableStateOf(false) }
     var verPapelera by rememberSaveable { mutableStateOf(false) }
     val mensajes = remember { SnackbarHostState() }
@@ -121,6 +131,12 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         val respuesta = mensajes.showSnackbar("Tarea eliminada", "Deshacer", duration = SnackbarDuration.Long)
         if (respuesta == SnackbarResult.ActionPerformed) viewModel.restaurar(borrada.id)
         viewModel.eliminadaAtendida(borrada)
+    }
+    LaunchedEffect(recienHecha) {
+        val hecha = recienHecha ?: return@LaunchedEffect
+        val respuesta = mensajes.showSnackbar("Tarea hecha", "Deshacer", duration = SnackbarDuration.Long)
+        if (respuesta == SnackbarResult.ActionPerformed) viewModel.deshacerRecienHecha(hecha.id)
+        viewModel.recienHechaAtendida(hecha)
     }
     val carpeta = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::elegirCarpeta)
@@ -178,6 +194,22 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         mensajes = mensajes,
         deshacibles = if (Funcion.DESHACER in funciones) deshacibles else emptyMap(),
         onDeshacerHecha = { viewModel.deshacerHecha(it.id) },
+        vacia = when {
+            !cargada || tareas.isNotEmpty() -> null
+            lecturaFallida -> "No se pueden leer las tareas. Se vuelve a intentar solo."
+            !busqueda.isNullOrBlank() -> "Ninguna tarea coincide con la búsqueda."
+            filtro != FilterType.ALL || categoriaFiltrada != 0L -> "No hay tareas con este filtro."
+            conHechas -> "Aún no tienes tareas."
+            else -> "No tienes tareas pendientes. Pulsa + para añadir una."
+        },
+        filtroActivo = listOfNotNull(
+            filtro.description.takeIf { filtro != FilterType.ALL },
+            categorias.find { it.id == categoriaFiltrada }?.nombre,
+        ).joinToString(", ").ifEmpty { null },
+        onQuitarFiltro = {
+            viewModel.filtrarPor(FilterType.ALL)
+            viewModel.filtrarPorCategoria(0)
+        },
     ) {
         MenuOpciones(
             tema = tema,
@@ -202,7 +234,16 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
                 marcas.buscarSolo = it
             },
             onVerGuia = onVerGuia,
-            onTema = { alcance.launch { Preferencias.guardarTema(context, it) } },
+            onTema = {
+                alcance.launch {
+                    try {
+                        Preferencias.guardarTema(context, it)
+                    } catch (e: IOException) {
+                        Registro.error("No se ha podido guardar el tema", e)
+                        Avisador.mostrar(context, "No se ha podido guardar el tema")
+                    }
+                }
+            },
             onFiltro = viewModel::filtrarPor,
             funciones = funciones,
             onFuncion = { funcion, activa ->
@@ -227,6 +268,10 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
             onPapelera = {
                 alcance.launch { menu.close() }
                 verPapelera = true
+            },
+            onRegistro = {
+                alcance.launch { menu.close() }
+                verRegistro = true
             },
         )
     }
@@ -264,6 +309,21 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
             onBorrar = { viewModel.borrarDefinitivo(it.id) },
             onVaciar = viewModel::vaciarPapelera,
             onCerrar = { verPapelera = false },
+        )
+    }
+
+    if (verRegistro) DialogoRegistro { verRegistro = false }
+
+    fallo?.let { DialogoFallo(it, viewModel::falloVisto) }
+
+    if (baseDanada) {
+        DialogoBaseDanada(
+            onImportar = {
+                abrir(context, "Error al importar") {
+                    importar.launch(arrayOf(TIPO_JSON, "application/octet-stream", "text/plain"))
+                }
+            },
+            onEntendido = viewModel::baseDanadaVista,
         )
     }
 
@@ -321,6 +381,9 @@ fun PantallaPrincipal(
     mensajes: SnackbarHostState? = null,
     deshacibles: Map<Long, Deshacible> = emptyMap(),
     onDeshacerHecha: (Task) -> Unit = {},
+    vacia: String? = null,
+    filtroActivo: String? = null,
+    onQuitarFiltro: () -> Unit = {},
     contenidoMenu: @Composable () -> Unit,
 ) {
     val seguro = zonaSegura
@@ -356,6 +419,7 @@ fun PantallaPrincipal(
                         if (busqueda == null) Row(
                             modifier = Modifier
                                 .toggleable(value = conHechas, role = Role.Checkbox, onValueChange = onConHechas)
+                                .semantics { contentDescription = "Mostrar tareas hechas" }
                                 .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -380,6 +444,19 @@ fun PantallaPrincipal(
             Column(modifier = Modifier.padding(margen).padding(16.dp)) {
                 LazyColumn {
                     if (!alarmasExactas) item(key = "alarmas") { AvisoAlarmas(onAlarmas) }
+                    if (filtroActivo != null) {
+                        item(key = "filtro") { FiltroActivo(filtroActivo, onQuitarFiltro) }
+                    }
+                    if (vacia != null) {
+                        item(key = "vacia") {
+                            Text(
+                                vacia,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     items(tareas, key = { it.id }) { tarea ->
                         TarjetaTarea(
                             tarea = tarea,
@@ -423,6 +500,16 @@ private fun CampoBusqueda(texto: String, onCambio: (String) -> Unit) {
         placeholder = { Text("Buscar") },
         singleLine = true,
     )
+}
+
+/** Para que un filtro olvidado no parezca que faltan tareas. */
+@Composable
+private fun FiltroActivo(filtro: String, onQuitar: () -> Unit) = Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text("Filtro: $filtro", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = onQuitar) { Text("Quitar filtro") }
 }
 
 /** Con letra grande, sitio para el título en dos líneas. */
@@ -472,13 +559,15 @@ private const val TIPO_JSON = "application/json"
 
 private fun abrir(context: Context, error: String, lanzar: () -> Unit) = try {
     lanzar()
-} catch (_: ActivityNotFoundException) {
+} catch (e: RuntimeException) {
+    Registro.error(error, e)
     Avisador.mostrar(context, error)
 }
 
 private fun guardar(context: Context, formulario: Formulario, viewModel: TaskViewModel, funciones: Set<Funcion>) {
     val titulo = formulario.titulo.text
     if (titulo.isBlank()) {
+        formulario.errorTitulo = "El título no puede estar vacío"
         Avisador.mostrar(context, "El título no puede estar vacío")
         return
     }
@@ -492,6 +581,7 @@ private fun guardar(context: Context, formulario: Formulario, viewModel: TaskVie
     val dias = if (ocultos && cambiada) 0 else formulario.diasSemana
     if (!formulario.sinFecha && !repeticion.admitePreaviso(preaviso, cada, dias)) {
         if (Funcion.REPETIR in funciones) {
+            formulario.errorPreaviso = "El preaviso tiene que ser menor que la repetición"
             Avisador.mostrar(context, "El preaviso tiene que ser menor que la repetición")
             return
         }
@@ -527,9 +617,9 @@ internal fun DialogoBorrar(
                     containerColor = Color(0xFFD32F2F),
                     contentColor = Color.White,
                 ),
-            ) { Text("Sí") }
+            ) { Text("Sí, eliminar") }
         },
-        dismissButton = { TextButton(onClick = onCancelar) { Text("No") } },
+        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar") } },
         title = {
             Text(
                 "Confirmar eliminación",
@@ -539,7 +629,7 @@ internal fun DialogoBorrar(
         },
         text = {
             Text(
-                "⚠️ $pregunta",
+                pregunta,
                 color = coloresPropios.borrarTexto,
                 style = MaterialTheme.typography.bodyMedium,
             )

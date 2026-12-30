@@ -205,7 +205,9 @@ class AplicacionTest {
             var excluidas = 0
             while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
                 if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && xml.name == "exclude") {
-                    assertEquals(fichero.name, xml.getAttributeValue(null, "path"))
+                    val ruta = xml.getAttributeValue(null, "path")
+                    if (ruta.startsWith("errores")) continue
+                    assertEquals(fichero.name, ruta)
                     excluidas++
                 }
             }

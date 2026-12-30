@@ -67,7 +67,8 @@ abstract class TaskDatabase : RoomDatabase() {
                 context.applicationContext,
                 TaskDatabase::class.java,
                 "tasks_db",
-            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3).addCallback(AL_CREAR).build().also { instancia = it }
+            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3).addCallback(AL_CREAR)
+                .openHelperFactory(GuardarSiSeDana(context.applicationContext)).build().also { instancia = it }
         }
     }
 }

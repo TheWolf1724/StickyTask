@@ -1,10 +1,10 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.actualizacion
 
-import android.content.ActivityNotFoundException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import com.thewolf1724.stickytask.datos.Registro
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.core.content.ContextCompat
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.ui.Avisador
@@ -53,7 +53,10 @@ sealed interface Fase {
  */
 object ControlActualizacion {
 
-    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val alcance = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e -> Registro.error("Actualización", e) },
+    )
     private val _fase = MutableStateFlow<Fase>(Fase.Inactiva)
     val fase = _fase.asStateFlow()
 
@@ -83,8 +86,7 @@ object ControlActualizacion {
             if (!marcas.buscarSolo) return@launch
             if (!tocaBuscar(System.currentTimeMillis(), marcas.ultimaBusqueda, marcas.ultimaBusquedaFallo)) return@launch
             if (!_fase.compareAndSet(Fase.Inactiva, Fase.Buscando(manual = false))) return@launch
-            InstaladorApk.abandonarSesiones(app)
-            buscar(app)
+            buscarSinRomper(app, abandonar = true)
         }
     }
 
@@ -103,7 +105,18 @@ object ControlActualizacion {
             is Fase.Descargando, is Fase.Instalando, is Fase.FaltaPermiso -> return
             else -> Avisador.mostrar(app, "Buscando actualización…")
         }
-        if (anterior !is Fase.Buscando) alcance.launch { buscar(app) }
+        if (anterior !is Fase.Buscando) alcance.launch { buscarSinRomper(app) }
+    }
+
+    /** Si el sistema niega la red o el instalador, cuenta como un fallo de red más. */
+    private fun buscarSinRomper(app: Context, abandonar: Boolean = false) {
+        try {
+            if (abandonar) InstaladorApk.abandonarSesiones(app)
+            buscar(app)
+        } catch (e: RuntimeException) {
+            Registro.error("No se pudo buscar la actualización", e)
+            aplicarResultado(app, ResultadoActualizacion.Fallo(ErrorActualizacion.RED))
+        }
     }
 
     private fun buscar(app: Context) {
@@ -171,8 +184,8 @@ object ControlActualizacion {
         _fase.value = Fase.Descargando(nueva, intento = intento)
         try {
             ContextCompat.startForegroundService(context, Intent(context, ServicioDescarga::class.java))
-        } catch (e: IllegalStateException) {
-            Log.w("Actualizacion", "Android no deja iniciar la descarga", e)
+        } catch (e: RuntimeException) {
+            Registro.error("Android no deja iniciar la descarga", e)
             fallo(context, ErrorActualizacion.INSTALACION, intento)
         }
     }
@@ -229,7 +242,8 @@ object ControlActualizacion {
     private fun abrirConfirmacion(context: Context, confirmacion: Intent) {
         try {
             context.startActivity(Intent(confirmacion).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: RuntimeException) {
+            Registro.error("No se pudo abrir la confirmación", e)
             fallo(context, ErrorActualizacion.INSTALACION)
         }
     }

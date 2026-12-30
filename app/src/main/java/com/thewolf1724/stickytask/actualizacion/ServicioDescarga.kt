@@ -1,13 +1,13 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.actualizacion
 
+import com.thewolf1724.stickytask.datos.Registro
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +48,7 @@ class ServicioDescarga : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } catch (e: RuntimeException) {
-            Log.w(REGISTRO, "Android no deja descargar en primer plano", e)
+            Registro.error("Android no deja descargar en primer plano", e)
             ControlActualizacion.fallo(this, ErrorActualizacion.INSTALACION, descarga?.intento)
             stopSelf(startId)
             return START_NOT_STICKY
@@ -115,7 +115,6 @@ class ServicioDescarga : Service() {
     }
 
     companion object {
-        private const val REGISTRO = "ServicioDescarga"
         private const val ACCION_CANCELAR = "com.thewolf1724.stickytask.CANCELAR_DESCARGA"
         private val unaSola = Mutex()
 
@@ -132,7 +131,7 @@ class ServicioDescarga : Service() {
                     currentCoroutineContext().ensureActive()
                     throw e
                 }
-                if (e !is FalloActualizacion) Log.w(REGISTRO, "No se pudo instalar", e)
+                if (e !is FalloActualizacion) Registro.error("No se pudo instalar", e)
                 val error = (e as? FalloActualizacion)?.error ?: ErrorActualizacion.INSTALACION
                 ControlActualizacion.fallo(context, error, intento)
             }

@@ -53,7 +53,7 @@ class ColoresPropios(
 
 internal val PropiosClaros = ColoresPropios(
     atrasada = Color(0xFFB00000),
-    borrarTitulo = Color(0xFFD32F2F),
+    borrarTitulo = Color(0xFFC62828),
     borrarTexto = Color(0xFFC62828),
     deshacer = Color(0xFF5F74AB),
 )

@@ -5,7 +5,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.util.Log
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -71,7 +70,8 @@ object CopiaAutomatica {
         cerrojo.withLock {
             val marcas = MarcasLocales(context)
             val destino = marcas.carpetaCopia
-            if (!marcas.activa(Funcion.COPIA) || destino == null) return@withLock true
+            // Con la base recién perdida, no pisar las copias buenas hasta que el usuario lo sepa.
+            if (!marcas.activa(Funcion.COPIA) || destino == null || marcas.baseDanada) return@withLock true
             val ahora = System.currentTimeMillis()
             try {
                 val dao = TaskDatabase.dao(context)
@@ -79,11 +79,12 @@ object CopiaAutomatica {
                 if (tareas.isEmpty()) return@withLock true
                 val contenido = CopiaJson.escribir(tareas, dao.categorias(), dao.todoElHistorial()).toByteArray()
                 val carpeta = CarpetaDelSistema(context.contentResolver, Uri.parse(destino))
-                guardar(carpeta, contenido, ahora, estreno = marcas.ultimaCopia == 0L || marcas.ultimaCopiaFallo)
+                guardar(carpeta, contenido, ahora, estreno = marcas.ultimaCopia == 0L || marcas.ultimaCopiaFallo || marcas.copiaAparte)
                 marcas.anotarCopia(ahora, fallo = false)
+                marcas.copiaAparte = false
                 true
             } catch (e: Exception) {
-                Log.e("CopiaAutomatica", "No se ha podido guardar la copia", e)
+                Registro.error("No se ha podido guardar la copia", e)
                 marcas.anotarCopia(ahora, fallo = true)
                 false
             }

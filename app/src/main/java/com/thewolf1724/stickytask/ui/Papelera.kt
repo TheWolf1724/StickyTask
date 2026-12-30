@@ -51,8 +51,14 @@ fun DialogoPapelera(
                         Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Text(tarea.title, style = MaterialTheme.typography.titleSmall)
                             Row(modifier = Modifier.align(Alignment.End)) {
-                                TextButton(onClick = { onRestaurar(tarea) }) { Text("Recuperar") }
-                                TextButton(onClick = { porBorrar = tarea.id }) { Text("Borrar") }
+                                TextButton(
+                                    onClick = { onRestaurar(tarea) },
+                                    modifier = Modifier.diceSobre("Recuperar", tarea.title),
+                                ) { Text("Recuperar") }
+                                TextButton(
+                                    onClick = { porBorrar = tarea.id },
+                                    modifier = Modifier.diceSobre("Borrar", tarea.title),
+                                ) { Text("Borrar") }
                             }
                             HorizontalDivider()
                         }

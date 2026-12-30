@@ -1,7 +1,6 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -153,7 +152,7 @@ private fun abrirDescargas(context: Context) {
     val pagina = Uri.parse("https://github.com/${Actualizador.REPO}/releases/latest")
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, pagina).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
+    } catch (_: RuntimeException) {
         Avisador.mostrar(context, "No hay ningún navegador")
     }
 }

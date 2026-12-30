@@ -1,6 +1,16 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
 import android.app.DatePickerDialog
 import android.app.Dialog
 import android.app.TimePickerDialog
@@ -92,6 +102,19 @@ class Formulario {
     var conFecha = false
         private set
 
+    var errorTitulo by mutableStateOf<String?>(null)
+    var errorPreaviso by mutableStateOf<String?>(null)
+
+    /** Cómo estaba al abrirse, para no perder lo escrito sin preguntar. */
+    private var inicial = ""
+
+    private fun contenido() = listOf(
+        titulo.text, descripcion.text, vencimiento, dias, horas, minutos,
+        repeticion.valor, cada, diasSemana, categoria, sinFecha, fija,
+    ).joinToString("\u0000")
+
+    val cambiado: Boolean get() = contenido() != inicial
+
     var selector by mutableStateOf<Selector?>(null)
     internal var dialogo: Dialog? = null
     internal var estadoSelector: Bundle? = null
@@ -108,14 +131,11 @@ class Formulario {
 
     private fun manana() = System.currentTimeMillis() + 24 * 60 * 60 * 1000L
 
-    fun abrirNueva(borrador: Borrador = Borrador()) = abrir(
-        null,
-        borrador.titulo,
-        borrador.descripcion,
-        manana(),
-        0,
-        Repeticion.NINGUNA,
-    )
+    fun abrirNueva(borrador: Borrador = Borrador()) {
+        abrir(null, borrador.titulo, borrador.descripcion, manana(), 0, Repeticion.NINGUNA)
+        // Lo que llega compartido de otra aplicación también se perdería al cerrar.
+        if (borrador.titulo.isNotEmpty() || borrador.descripcion.isNotEmpty()) inicial = ""
+    }
 
     fun abrirEdicion(tarea: Task) {
         abrir(
@@ -133,6 +153,7 @@ class Formulario {
         sinFecha = tarea.sinFecha
         fija = tarea.fija
         conFecha = !tarea.sinFecha
+        inicial = contenido()
     }
 
     private fun abrir(
@@ -162,6 +183,9 @@ class Formulario {
         categoria = 0
         sinFecha = false
         fija = false
+        errorTitulo = null
+        errorPreaviso = null
+        inicial = contenido()
         abierto = true
     }
 
@@ -174,6 +198,7 @@ class Formulario {
                     it.sesion, it.conFecha, it.selector?.name, it.dialogo?.onSaveInstanceState() ?: it.estadoSelector,
                     it.repeticion.valor, it.vencimientoInicial,
                     it.cada, it.diasSemana, it.categoria, it.sinFecha, it.fija,
+                    it.inicial, it.errorTitulo, it.errorPreaviso,
                 )
             },
             restore = { valores ->
@@ -197,6 +222,9 @@ class Formulario {
                     categoria = valores[16] as Long
                     sinFecha = valores[17] as Boolean
                     fija = valores[18] as Boolean
+                    inicial = valores[19] as String
+                    errorTitulo = valores[20] as String?
+                    errorPreaviso = valores[21] as String?
                 }
             },
         )
@@ -212,17 +240,28 @@ fun DialogoTarea(
     onGuardar: () -> Unit,
 ) {
     val editando = formulario.editandoId != null
+    var preguntando by rememberSaveable(formulario.sesion) { mutableStateOf(false) }
+    val cerrar = { if (formulario.cambiado) preguntando = true else formulario.abierto = false }
     AlertDialog(
-        onDismissRequest = { formulario.abierto = false },
+        onDismissRequest = cerrar,
         confirmButton = {
             TextButton(onClick = onGuardar) { Text(if (editando) "Actualizar" else "Guardar") }
         },
         dismissButton = {
-            TextButton(onClick = { formulario.abierto = false }) { Text("Cancelar") }
+            TextButton(onClick = cerrar) { Text("Cancelar") }
         },
         title = { Text(if (editando) "Editar Tarea" else "Nueva Tarea") },
         text = { CamposTarea(formulario, formato, funciones, categorias) },
     )
+    if (preguntando) {
+        AlertDialog(
+            onDismissRequest = { preguntando = false },
+            confirmButton = { TextButton(onClick = { formulario.abierto = false }) { Text("Descartar") } },
+            dismissButton = { TextButton(onClick = { preguntando = false }) { Text("Seguir editando") } },
+            title = { Text("¿Descartar los cambios?") },
+            text = { Text("Lo que has escrito se perderá.") },
+        )
+    }
 }
 
 @Composable
@@ -238,6 +277,8 @@ private fun CamposTarea(
     // Con las tareas sin fecha apagadas, la casilla sigue en las que ya lo son, para poder ponerles una.
     var eraSinFecha by rememberSaveable(formulario.sesion) { mutableStateOf(formulario.sinFecha) }
     // El desplazamiento solo se nota si el diálogo no cabe (pantalla pequeña, apaisada o con teclado).
+    val focoTitulo = remember { FocusRequester() }
+    LaunchedEffect(formulario.errorTitulo) { if (formulario.errorTitulo != null) focoTitulo.requestFocus() }
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         OutlinedTextField(
             value = formulario.titulo,
@@ -247,10 +288,14 @@ private fun CamposTarea(
                 if (!Limites.cabe(nuevo.text, actual, Limites.TITULO)) {
                     Avisador.mostrar(context, "El título admite ${Limites.TITULO} caracteres")
                 } else if (saltos < 2 || saltos <= actual.count { it == '\n' }) {
+                    if (nuevo.text != actual) formulario.errorTitulo = null
                     formulario.titulo = nuevo
                 }
             },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 56.dp, max = 112.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 56.dp, max = 132.dp)
+                .focusRequester(focoTitulo),
+            isError = formulario.errorTitulo != null,
+            supportingText = formulario.errorTitulo?.let { { Text(it) } },
             label = { Text("Título") },
             singleLine = false,
             maxLines = 2,
@@ -308,6 +353,13 @@ private fun CamposTarea(
                 elegida()
             }
         }
+        if (formulario.vencimiento < System.currentTimeMillis()) {
+            Text(
+                "Esta fecha ya ha pasado",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Encabezado("Tiempo de Pre-aviso", Modifier.padding(top = 20.dp, bottom = 8.dp))
         val campos = @Composable { modifier: Modifier ->
             CampoNumero(formulario.dias, "Días", modifier) { formulario.dias = it }
@@ -318,6 +370,21 @@ private fun CamposTarea(
             campos(Modifier.fillMaxWidth())
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { campos(Modifier.weight(1f)) }
+        }
+        formulario.errorPreaviso?.let {
+            Text(
+                it,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        // Cualquier cambio en lo que lo provoca quita el aviso.
+        LaunchedEffect(Unit) {
+            snapshotFlow {
+                listOf(formulario.dias, formulario.horas, formulario.minutos, formulario.repeticion, formulario.cada,
+                    formulario.diasSemana)
+            }.drop(1).collect { formulario.errorPreaviso = null }
         }
         if (Funcion.REPETIR in funciones) {
             Desplegable(
@@ -373,6 +440,7 @@ private fun CamposFlexibles(formulario: Formulario) {
                     selected = formulario.diasSemana and bit != 0,
                     onClick = { formulario.diasSemana = formulario.diasSemana xor bit },
                     label = { Text(inicial) },
+                    modifier = Modifier.semantics { contentDescription = NOMBRES_DE_DIA[i] },
                 )
             }
         }
@@ -380,11 +448,12 @@ private fun CamposFlexibles(formulario: Formulario) {
 }
 
 private val INICIALES = listOf("L", "M", "X", "J", "V", "S", "D")
+private val NOMBRES_DE_DIA = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 
 @Composable
 private fun Encabezado(texto: String, modifier: Modifier) = Text(
     text = texto,
-    modifier = modifier,
+    modifier = modifier.semantics { heading() },
     style = MaterialTheme.typography.bodyMedium.copy(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 20.sp,

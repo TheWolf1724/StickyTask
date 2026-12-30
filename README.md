@@ -19,6 +19,8 @@ Jetpack Compose.
 - Papelera de 30 días, con «Deshacer» al eliminar.
 - Deshacer un «Hecha» de una tarea repetitiva durante 24 horas.
 - Modo sencillo, que oculta las funciones avanzadas.
+- Accesible con TalkBack y letra grande.
+- Registro local de errores, que se puede ver, compartir o vaciar desde el menú. No se envía solo.
 - Crear tareas desde el menú «Compartir» de otras aplicaciones, desde un botón en los ajustes rápidos o desde
   el widget.
 - Widget con las cinco próximas tareas, que se pueden marcar como hechas desde él.

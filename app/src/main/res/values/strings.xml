@@ -8,4 +8,5 @@
     <string name="widget_hecha">Hecha</string>
     <string name="widget_confirmar">Confirmar</string>
     <string name="widget_sin_fecha">Sin fecha</string>
+    <string name="widget_mas">y %1$d más</string>
 </resources>

@@ -180,6 +180,8 @@ class CrearTareaTest {
         preparar()
         // Con la papelera encendida no hay pregunta: eso se prueba aparte.
         MarcasLocales(ApplicationProvider.getApplicationContext()).cambiar(Funcion.PAPELERA, false)
+        // El «Deshacer» del mensaje se confundiría con el de la tarjeta.
+        MarcasLocales(ApplicationProvider.getApplicationContext()).cambiar(Funcion.DESHACER, false)
         ActivityScenario.launch(MainActivity::class.java).use {
             pantalla.onNodeWithContentDescription("Añadir tarea").performClick()
             pulsar("Guardar")
@@ -206,10 +208,10 @@ class CrearTareaTest {
             esperar { alarmas.size == 1 }
 
             pulsar("Eliminar")
-            pulsar("No")
+            pulsar("Cancelar")
             assertTrue(hay("Comprar pan"))
             pulsar("Eliminar")
-            pulsar("Sí")
+            pulsar("Sí, eliminar")
             esperar { alarmas.isEmpty() && !hay("Comprar pan") }
             assertTrue(runBlocking { dao.todas() }.isEmpty())
         }

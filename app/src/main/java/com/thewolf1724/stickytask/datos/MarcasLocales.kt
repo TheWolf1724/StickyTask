@@ -46,6 +46,16 @@ class MarcasLocales(context: Context) {
         get() = valores.getBoolean("guia_vista", false)
         set(valor) = valores.edit { putBoolean("guia_vista", valor) }
 
+    /** La base estaba dañada y el usuario aún no lo ha visto. */
+    var baseDanada: Boolean
+        get() = valores.getBoolean("base_danada", false)
+        set(valor) = valores.edit(commit = true) { putBoolean("base_danada", valor) }
+
+    /** Tras perder la base, la próxima copia aparta la que haya en vez de sustituirla. */
+    var copiaAparte: Boolean
+        get() = valores.getBoolean("copia_aparte", false)
+        set(valor) = valores.edit(commit = true) { putBoolean("copia_aparte", valor) }
+
     /** Lo que dice su interruptor, con o sin modo sencillo. */
     fun encendida(funcion: Funcion): Boolean = valores.getBoolean(funcion.clave, funcion.deFabrica)
 

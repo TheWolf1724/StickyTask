@@ -1,6 +1,9 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,16 +88,20 @@ fun TarjetaTarea(
             ) {
                 Button(
                     onClick = onEliminar,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = 8.dp).diceSobre("Eliminar", tarea.title),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFFD51212),
                         contentColor = Color.White,
                     ),
                 ) { Text("Eliminar") }
-                Button(onClick = onEditar, modifier = Modifier.padding(start = 8.dp)) { Text("Editar") }
+                Button(
+                    onClick = onEditar,
+                    modifier = Modifier.padding(start = 8.dp).diceSobre("Editar", tarea.title),
+                ) { Text("Editar") }
                 Button(
                     onClick = onMarcar,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = 8.dp)
+                        .diceSobre(if (tarea.done) "Deshacer" else "Hecha", tarea.title),
                     colors = if (tarea.done) {
                         ButtonDefaults.buttonColors(containerColor = coloresPropios.deshacer)
                     } else {
@@ -105,6 +112,10 @@ fun TarjetaTarea(
         }
     }
 }
+
+/** Con TalkBack, los botones repetidos en cada tarjeta dicen sobre cuál actúan. */
+internal fun Modifier.diceSobre(accion: String, tarea: String) =
+    semantics { contentDescription = "$accion: $tarea" }
 
 @Composable
 private fun Fecha(tarea: Task, formato: SimpleDateFormat) = Text(
@@ -123,7 +134,7 @@ private fun Contenido(
 ) {
     val letra = MaterialTheme.typography
     if (categoria != null) MarcaDeCategoria(categoria, Modifier.padding(top = 4.dp))
-    Text(tarea.title, style = letra.titleMedium)
+    Text(tarea.title, style = letra.titleMedium, modifier = Modifier.semantics { heading() })
     Spacer(modifier = Modifier.height(4.dp))
     tarea.description?.let { Text(it, style = letra.bodySmall) }
     val repeticion = textoRepeticion(Repeticion.de(tarea.repeticion), tarea.cada, tarea.diasSemana)
@@ -131,10 +142,18 @@ private fun Contenido(
         Text(repeticion, color = MaterialTheme.colorScheme.primary, style = letra.bodySmall)
     }
     if (onHistorial != null) {
-        TextButton(onClick = onHistorial, contentPadding = PaddingValues(0.dp)) { Text("Historial") }
+        TextButton(
+            onClick = onHistorial,
+            modifier = Modifier.diceSobre("Historial", tarea.title),
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Historial") }
     }
     if (onDeshacerHecha != null) {
-        TextButton(onClick = onDeshacerHecha, contentPadding = PaddingValues(0.dp)) { Text("Deshacer «Hecha»") }
+        TextButton(
+            onClick = onDeshacerHecha,
+            modifier = Modifier.diceSobre("Deshacer «Hecha»", tarea.title),
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Deshacer «Hecha»") }
     }
     Spacer(modifier = Modifier.height(4.dp))
 }

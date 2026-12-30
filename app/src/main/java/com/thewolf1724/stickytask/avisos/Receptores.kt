@@ -1,12 +1,15 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.avisos
 
+import com.thewolf1724.stickytask.ui.Avisador
+import android.os.SystemClock
+import android.app.PendingIntent
+import com.thewolf1724.stickytask.datos.Registro
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import com.thewolf1724.stickytask.actualizacion.GestorDescarga
 import com.thewolf1724.stickytask.datos.CopiaAutomatica
 import kotlinx.coroutines.CoroutineScope
@@ -31,10 +34,10 @@ class AccionesReceiver : BroadcastReceiver() {
         val token = intent.getLongExtra(GestorAvisos.EXTRA_TOKEN, 0)
         val accion = intent.action ?: return
         if (id == -1L) return
-        if (accion == WIDGET_CADUCAR) return enSegundoPlano { GestorAvisos.caducarWidget(context) }
+        if (accion == WIDGET_CADUCAR) return enSegundoPlano(context) { GestorAvisos.caducarWidget(context) }
         if (accion == WIDGET_HECHA) {
             // Aquí el «token» es la fecha que enseñaba la fila.
-            return enSegundoPlano {
+            return enSegundoPlano(context, pulsado = true) {
                 var hecha = false
                 try {
                     hecha = GestorAvisos.hechaEnWidget(context, id, token)
@@ -45,7 +48,8 @@ class AccionesReceiver : BroadcastReceiver() {
         }
         val tarea = AccionTarea.entries.find { accion == PEDIR + it.name || accion == CONFIRMAR + it.name }
         val plazo = Plazo.entries.find { accion == PLAZO + it.name }
-        enSegundoPlano {
+        // La caducidad de los botones llega sola: si falla, no se le dice nada a nadie.
+        enSegundoPlano(context, pulsado = accion != CADUCAR) {
             when {
                 plazo != null -> GestorAvisos.confirmar(context, id, AccionTarea.POSPONER, token, plazo)
                 tarea == null -> GestorAvisos.descartarConfirmacion(context, id, token)
@@ -80,7 +84,10 @@ class AccionesReceiver : BroadcastReceiver() {
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val intento = intent.getIntExtra(EXTRA_INTENTO, 0)
         val motivo = when (intent.action) {
+            // Suena: el aviso que falló no llegó a sonar, y lo que ya está a la vista no repite.
+            REINTENTAR -> Motivo.REINICIO
             // Las notificaciones que ya estén a la vista no vuelven a sonar (setOnlyAlertOnce).
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_TIME_CHANGED,
@@ -94,7 +101,7 @@ class BootReceiver : BroadcastReceiver() {
             }
             else -> return
         }
-        enSegundoPlano {
+        enSegundoPlano(context, intento) {
             // Recién actualizada, el APK descargado ya no hace falta.
             if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                 GestorDescarga.carpeta(context.cacheDir).deleteRecursively()
@@ -102,23 +109,56 @@ class BootReceiver : BroadcastReceiver() {
             GestorAvisos.revisarTodas(context, motivo)
         }
     }
+
+    companion object {
+        const val REINTENTAR = "com.thewolf1724.stickytask.REINTENTAR"
+        const val EXTRA_INTENTO = "intento"
+    }
 }
 
 private fun BroadcastReceiver.revisarTarea(context: Context, intent: Intent, motivo: Motivo) {
     val id = intent.getLongExtra(GestorAvisos.EXTRA_TASK_ID, -1L)
-    if (id != -1L) enSegundoPlano { GestorAvisos.revisar(context, id, motivo) }
+    if (id != -1L) enSegundoPlano(context) { GestorAvisos.revisar(context, id, motivo) }
 }
 
 /** goAsync mantiene vivo el proceso hasta que termina el trabajo. */
-private fun BroadcastReceiver.enSegundoPlano(trabajo: suspend () -> Unit) {
+private fun BroadcastReceiver.enSegundoPlano(
+    context: Context,
+    intento: Int = 0,
+    pulsado: Boolean = false,
+    trabajo: suspend () -> Unit,
+) {
     val pendiente = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
         try {
             withTimeout(9_000) { trabajo() }
         } catch (e: Exception) {
-            Log.e("Receptores", "No se pudo revisar el aviso", e)
+            Registro.error("No se pudo revisar el aviso", e)
+            if (pulsado) Avisador.mostrar(context, "Algo ha fallado. Abre Sticky Task y comprueba la tarea")
+            reintentar(context, intento + 1)
         } finally {
             pendiente.finish()
         }
     }
 }
+
+/** Sin esto, un fallo al reiniciar dejaría sin alarmas hasta abrir la aplicación. Tres intentos y no más. */
+internal fun reintentar(context: Context, intento: Int) {
+    val espera = ESPERAS.getOrNull(intento - 1) ?: return
+    try {
+        val pedido = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, BootReceiver::class.java)
+                .setAction(BootReceiver.REINTENTAR)
+                .putExtra(BootReceiver.EXTRA_INTENTO, intento),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        context.getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + espera, pedido)
+    } catch (e: RuntimeException) {
+        Registro.error("No se pudo programar el reintento", e)
+    }
+}
+
+private val ESPERAS = listOf(60_000L, 5 * 60_000L, 15 * 60_000L)

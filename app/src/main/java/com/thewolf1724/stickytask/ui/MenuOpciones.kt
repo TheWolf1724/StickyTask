@@ -1,6 +1,8 @@
 // Sticky Task · Autor: TheWolf1724
 package com.thewolf1724.stickytask.ui
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +77,7 @@ fun MenuOpciones(
     onPapelera: () -> Unit = {},
     sencillo: Boolean = false,
     onSencillo: (Boolean) -> Unit = {},
+    onRegistro: () -> Unit = {},
 ) {
     val colores = MaterialTheme.colorScheme
     Column(
@@ -103,6 +106,19 @@ fun MenuOpciones(
         }
         HorizontalDivider(thickness = 1.dp, color = colores.outline)
 
+        Seccion("Filtros")
+        Desplegable("Filtrar por", filtro.description, FilterType.entries, { it.description }, onFiltro)
+        if (Funcion.CATEGORIAS in funciones && categorias.isNotEmpty()) {
+            Desplegable(
+                "Categoría",
+                categorias.find { it.id == categoriaFiltrada }?.nombre ?: "Todas las categorías",
+                listOf<Categoria?>(null) + categorias,
+                { it?.nombre ?: "Todas las categorías" },
+                { onCategoriaFiltrada(it?.id ?: 0) },
+            )
+        }
+
+        Separador()
         Seccion("Datos")
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -132,6 +148,9 @@ fun MenuOpciones(
             Button(onClick = onVerGuia, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
                 Text("Ver guía")
             }
+            Button(onClick = onRegistro, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                Text("Registro de errores")
+            }
         }
 
         Separador()
@@ -158,26 +177,13 @@ fun MenuOpciones(
         Separador()
         Seccion("Tema")
         Desplegable("Selecciona un tema", tema.label, ThemePreference.entries, { it.label }, onTema)
-
-        Separador()
-        Seccion("Filtros")
-        Desplegable("Filtrar por", filtro.description, FilterType.entries, { it.description }, onFiltro)
-        if (Funcion.CATEGORIAS in funciones && categorias.isNotEmpty()) {
-            Desplegable(
-                "Categoría",
-                categorias.find { it.id == categoriaFiltrada }?.nombre ?: "Todas las categorías",
-                listOf<Categoria?>(null) + categorias,
-                { it?.nombre ?: "Todas las categorías" },
-                { onCategoriaFiltrada(it?.id ?: 0) },
-            )
-        }
     }
 }
 
 @Composable
 private fun Seccion(titulo: String) = Text(
     titulo,
-    modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
+    modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
     color = MaterialTheme.colorScheme.onSurface,
     style = MaterialTheme.typography.titleLarge,
 )

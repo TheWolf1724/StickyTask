@@ -85,6 +85,7 @@ fun DialogoCategorias(
     var nombre by rememberSaveable { mutableStateOf("") }
     var color by rememberSaveable { mutableIntStateOf(2) }
     var enviada by remember { mutableStateOf<Categoria?>(null) }
+    var porBorrar by rememberSaveable { mutableStateOf<Long?>(null) }
     val limpiar = {
         editando = 0
         nombre = ""
@@ -106,15 +107,18 @@ fun DialogoCategorias(
                         MarcaDeCategoria(categoria, Modifier.align(Alignment.CenterVertically).padding(vertical = 12.dp))
                         if (!categoria.fija) {
                             Row {
-                                TextButton(onClick = {
-                                    editando = categoria.id
-                                    nombre = categoria.nombre
-                                    color = categoria.color
-                                }) { Text("Cambiar") }
-                                TextButton(onClick = {
-                                    onBorrar(categoria)
-                                    if (editando == categoria.id) limpiar()
-                                }) { Text("Borrar") }
+                                TextButton(
+                                    onClick = {
+                                        editando = categoria.id
+                                        nombre = categoria.nombre
+                                        color = categoria.color
+                                    },
+                                    modifier = Modifier.diceSobre("Cambiar", categoria.nombre),
+                                ) { Text("Cambiar") }
+                                TextButton(
+                                    onClick = { porBorrar = categoria.id },
+                                    modifier = Modifier.diceSobre("Borrar", categoria.nombre),
+                                ) { Text("Borrar") }
                             }
                         }
                     }
@@ -160,4 +164,15 @@ fun DialogoCategorias(
             }
         },
     )
+    categorias.find { it.id == porBorrar }?.let { categoria ->
+        DialogoBorrar(
+            onConfirmar = {
+                onBorrar(categoria)
+                if (editando == categoria.id) limpiar()
+                porBorrar = null
+            },
+            onCancelar = { porBorrar = null },
+            pregunta = "¿Borrar la categoría «${categoria.nombre}»? Sus tareas se quedarán sin categoría.",
+        )
+    }
 }

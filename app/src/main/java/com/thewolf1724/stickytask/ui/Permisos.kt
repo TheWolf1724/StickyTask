@@ -3,7 +3,6 @@ package com.thewolf1724.stickytask.ui
 
 import android.annotation.SuppressLint
 import android.app.AlarmManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -50,7 +49,7 @@ object Permisos {
             try {
                 context.startActivity(intent)
                 return
-            } catch (_: ActivityNotFoundException) {
+            } catch (_: RuntimeException) {
                 continue
             }
         }

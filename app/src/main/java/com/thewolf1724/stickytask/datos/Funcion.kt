@@ -24,5 +24,5 @@ enum class Funcion(
     CATEGORIAS("f_categorias", "Categorías", "Separar las tareas por colores", avanzada = true),
     FLEXIBLE("f_flexible", "Repetición flexible", "Cada varios días, semanas o meses, o ciertos días", avanzada = true),
     HISTORIAL("f_historial", "Historial", "Apunta cada vez que haces una tarea repetitiva", avanzada = true),
-    DESHACER("f_deshacer", "Deshacer «Hecha»", "En las repetitivas, durante 24 horas"),
+    DESHACER("f_deshacer", "Deshacer «Hecha»", "Al momento, y durante 24 horas en las repetitivas"),
 }
