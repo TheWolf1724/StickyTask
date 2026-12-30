@@ -3,12 +3,21 @@ package com.thewolf1724.stickytask.datos
 
 private const val MINUTO = 60_000L
 
-private data class Clave(val titulo: String, val descripcion: String, val minuto: Long, val preaviso: Long)
+private data class Clave(
+    val titulo: String,
+    val descripcion: String,
+    val minuto: Long,
+    val preaviso: Long,
+    val repeticion: Int,
+)
 
-private fun clave(tarea: Task) =
-    Clave(tarea.title, tarea.description.orEmpty(), tarea.dueDate / MINUTO, tarea.notifyBefore)
+private fun clave(tarea: Task): Clave {
+    // Una serie avanza de fecha: se reconoce por aquella desde la que se cuenta.
+    val cuando = if (tarea.repeticion != 0 && tarea.ancla != 0L) tarea.ancla else tarea.dueDate
+    return Clave(tarea.title, tarea.description.orEmpty(), cuando / MINUTO, tarea.notifyBefore, tarea.repeticion)
+}
 
-/** Dos tareas son idénticas si coinciden título, descripción, minuto de vencimiento y preaviso. */
+/** Dos tareas son idénticas si coinciden título, descripción, minuto de vencimiento, preaviso y repetición. */
 fun sonIdenticas(a: Task, b: Task): Boolean = clave(a) == clave(b)
 
 /**

@@ -16,7 +16,8 @@ import java.io.InputStream
 class CopiaRechazada(val causa: String) : Exception(causa)
 
 /**
- * Formato de la copia: lista de objetos id, title, description, dueDate, notifyBefore y done.
+ * Formato de la copia: lista de objetos id, title, description, dueDate, notifyBefore y done,
+ * más repeat y anchor en las que se repiten.
  * Es el mismo de la aplicación antigua, para poder importar sus tareas.
  */
 object CopiaJson {
@@ -35,6 +36,11 @@ object CopiaJson {
                 addProperty("dueDate", tarea.dueDate)
                 addProperty("notifyBefore", tarea.notifyBefore)
                 addProperty("done", tarea.done)
+                // Solo si se repite: así la copia de las demás sigue como antes.
+                if (tarea.repeticion != 0) {
+                    addProperty("repeat", Repeticion.de(tarea.repeticion).codigo)
+                    addProperty("anchor", tarea.ancla)
+                }
             })
         }
         return GsonBuilder().setPrettyPrinting().create().toJson(lista)
@@ -97,6 +103,8 @@ object CopiaJson {
             if (campo in CAMPOS) valores[campo] = leerValor(lector) else lector.skipValue()
         }
         lector.endObject()
+        val repeticion = Repeticion.deCodigo(valores["repeat"])
+        val ancla = valores["anchor"]?.let(::entero) ?: 0
         return Task(
             id = valores["id"]?.let(::entero) ?: 0,
             title = requireNotNull(valores["title"]),
@@ -104,6 +112,8 @@ object CopiaJson {
             dueDate = entero(requireNotNull(valores["dueDate"])),
             notifyBefore = (valores["notifyBefore"]?.let(::entero) ?: 0).coerceAtLeast(0),
             done = valores["done"].toBoolean(),
+            repeticion = repeticion.valor,
+            ancla = if (repeticion != Repeticion.NINGUNA && ancla in Limites.FECHAS) ancla else 0,
         )
     }
 
@@ -120,7 +130,7 @@ object CopiaJson {
     private fun entero(texto: String): Long =
         texto.toLongOrNull() ?: texto.toDouble().also { require(!it.isNaN()) }.toLong()
 
-    private val CAMPOS = setOf("id", "title", "description", "dueDate", "notifyBefore", "done")
+    private val CAMPOS = setOf("id", "title", "description", "dueDate", "notifyBefore", "done", "repeat", "anchor")
 
     /** Corta la lectura en cuanto se pasa del tamaño admitido. */
     private class Acotada(entrada: InputStream) : FilterInputStream(entrada) {

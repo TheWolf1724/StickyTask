@@ -218,8 +218,8 @@ private fun Ilustracion(pagina: PaginaGuia) = when (pagina) {
     }
     PaginaGuia.MENU -> Muestra {
         Column {
-            Desplegable("Filtrar por", FilterType.ALL.description, FilterType.entries, { it.description }) {}
-            Desplegable("Selecciona un tema", ThemePreference.SYSTEM.label, ThemePreference.entries, { it.label }) {}
+            Desplegable("Filtrar por", FilterType.ALL.description, FilterType.entries, { it.description }, onElegir = {})
+            Desplegable("Selecciona un tema", ThemePreference.SYSTEM.label, ThemePreference.entries, { it.label }, onElegir = {})
         }
     }
     PaginaGuia.COPIA -> Muestra {

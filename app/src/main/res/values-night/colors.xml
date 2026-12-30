@@ -2,4 +2,7 @@
 <!-- Sticky Task · Autor: TheWolf1724 -->
 <resources>
     <color name="fondo_arranque">#FF141218</color>
+    <color name="widget_fondo">#FF211F26</color>
+    <color name="widget_titulo">#FFD0BCFF</color>
+    <color name="widget_texto">#FFE6E1E5</color>
 </resources>

@@ -24,6 +24,7 @@ import com.thewolf1724.stickytask.avisos.GestorAvisos
 import com.thewolf1724.stickytask.avisos.Motivo
 import com.thewolf1724.stickytask.avisos.POSPONER
 import com.thewolf1724.stickytask.avisos.maxNotificaciones
+import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Pospuesta
 import com.thewolf1724.stickytask.datos.Task
@@ -67,6 +68,8 @@ class BotonesNotificacionTest {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         marcas.buscarSolo = false
         marcas.guiaVista = true
+        // Estas pruebas son del posponer de una hora; elegir el plazo se prueba en FuncionesTest.
+        marcas.cambiar(Funcion.ELEGIR_POSPONER, false)
     }
 
     private fun aviso(id: Long): Notification? =

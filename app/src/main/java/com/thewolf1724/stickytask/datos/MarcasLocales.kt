@@ -11,8 +11,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 
-/** El aviso no vuelve hasta [hasta]; [avisada] cuando ya ha vuelto. */
-data class Pospuesta(val hasta: Long, val avisada: Boolean = false)
+/** El aviso no vuelve hasta [hasta]; [avisada] cuando ya ha vuelto. Nunca se espera más de [tope]. */
+data class Pospuesta(val hasta: Long, val avisada: Boolean = false, val tope: Long = UNA_HORA)
+
+private const val UNA_HORA = 60 * 60 * 1000L
 
 /**
  * Datos que solo valen para este móvil. Van en un fichero aparte, excluido de la copia de seguridad
@@ -25,6 +27,29 @@ class MarcasLocales(context: Context) {
     var guiaVista: Boolean
         get() = valores.getBoolean("guia_vista", false)
         set(valor) = valores.edit { putBoolean("guia_vista", valor) }
+
+    fun activa(funcion: Funcion): Boolean = valores.getBoolean(funcion.clave, funcion.deFabrica)
+
+    fun cambiar(funcion: Funcion, activa: Boolean) = valores.edit { putBoolean(funcion.clave, activa) }
+
+    fun activas(): Set<Funcion> = Funcion.entries.filterTo(mutableSetOf(), ::activa)
+
+    /** Carpeta de la copia automática, como la devuelve el selector de Android. */
+    var carpetaCopia: String?
+        get() = valores.getString("copia_carpeta", null)
+        set(valor) = valores.edit {
+            putString("copia_carpeta", valor)
+            remove("copia_instante")
+            remove("copia_fallo")
+        }
+
+    val ultimaCopia: Long get() = valores.getLong("copia_instante", 0)
+    val ultimaCopiaFallo: Boolean get() = valores.getBoolean("copia_fallo", false)
+
+    fun anotarCopia(instante: Long, fallo: Boolean) = valores.edit {
+        putLong("copia_instante", instante)
+        putBoolean("copia_fallo", fallo)
+    }
 
     /** Buscar actualizaciones al abrir la aplicación. */
     var buscarSolo: Boolean
@@ -61,7 +86,11 @@ class MarcasLocales(context: Context) {
     fun pospuestas(): Map<Long, Pospuesta> = valores.all.mapNotNull { (clave, valor) ->
         val id = clave.removePrefix(POSPUESTA).takeIf { clave.startsWith(POSPUESTA) }?.toLongOrNull()
         // El signo distingue las que ya han vuelto a avisar.
-        if (id == null || valor !is Long) null else id to Pospuesta(abs(valor), avisada = valor < 0)
+        if (id == null || valor !is Long) {
+            null
+        } else {
+            id to Pospuesta(abs(valor), avisada = valor < 0, tope = valores.getLong(TOPE + id, UNA_HORA))
+        }
     }.toMap()
 
     /** Aplica [cambios], quitando las que vengan a null. Escribe en el momento: un aviso no se puede perder. */
@@ -69,8 +98,12 @@ class MarcasLocales(context: Context) {
         if (cambios.isEmpty()) return
         val editor = valores.edit()
         for ((id, nueva) in cambios) {
-            if (nueva == null) editor.remove(POSPUESTA + id)
-            else editor.putLong(POSPUESTA + id, if (nueva.avisada) -nueva.hasta else nueva.hasta)
+            if (nueva == null) {
+                editor.remove(POSPUESTA + id).remove(TOPE + id)
+            } else {
+                editor.putLong(POSPUESTA + id, if (nueva.avisada) -nueva.hasta else nueva.hasta)
+                    .putLong(TOPE + id, nueva.tope)
+            }
         }
         if (!editor.commit()) throw IOException("No se ha podido guardar el aviso pospuesto")
     }
@@ -86,6 +119,7 @@ class MarcasLocales(context: Context) {
 
     private companion object {
         const val POSPUESTA = "pospuesta_"
+        const val TOPE = "tope_"
         const val FICHERO = "estado_local"
     }
 }

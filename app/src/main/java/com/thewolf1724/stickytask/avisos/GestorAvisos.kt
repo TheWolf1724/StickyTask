@@ -8,10 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
+import com.thewolf1724.stickytask.datos.Completado
+import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Pospuesta
 import com.thewolf1724.stickytask.datos.TaskDatabase
 import com.thewolf1724.stickytask.ui.Permisos
+import com.thewolf1724.stickytask.widget.WidgetTareas
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,6 +51,11 @@ object GestorAvisos {
         cerrojo.withLock { repartir(context, ids, motivo) }
 
     suspend fun revisarTodas(context: Context, motivo: Motivo) = cerrojo.withLock { repartir(context, null, motivo) }
+
+    /** Bajo el mismo cerrojo que los cambios, para no pintar una lista ya vieja. */
+    suspend fun pintarWidget(context: Context) = cerrojo.withLock {
+        WidgetTareas.actualizar(context, TaskDatabase.dao(context).pendientes())
+    }
 
     /** Pone al día los avisos de [ids], o los de todas las tareas si es null. */
     private suspend fun repartir(context: Context, ids: List<Long>?, motivo: Motivo) {
@@ -91,6 +99,8 @@ object GestorAvisos {
         }
         Notificaciones.resumir(context, reparto.enResumen.size)
         marcas.cambiarPospuestas(avisadas)
+        // Todo cambio en las tareas pasa por aquí.
+        WidgetTareas.actualizar(context, pendientes)
     }
 
     /** Olvida lo pospuesto de las tareas cambiadas, hechas o borradas y devuelve lo que sigue valiendo. */
@@ -106,7 +116,8 @@ object GestorAvisos {
             when {
                 id !in pendientes || id in cambiadas -> id to null
                 // Se ha atrasado el reloj: que no espere más de lo que se pidió.
-                !pospuesta.avisada && pospuesta.hasta > ahora + POSPONER -> id to Pospuesta(ahora + POSPONER)
+                !pospuesta.avisada && pospuesta.hasta > ahora + pospuesta.tope ->
+                    id to pospuesta.copy(hasta = ahora + pospuesta.tope)
                 else -> null
             }
         }.toMap()
@@ -156,7 +167,13 @@ object GestorAvisos {
     }
 
     /** Segundo toque. Fuera de plazo, o si la notificación ya es otra, no hace nada más que reponerla. */
-    suspend fun confirmar(context: Context, id: Long, accion: AccionTarea, token: Long) = cerrojo.withLock {
+    suspend fun confirmar(
+        context: Context,
+        id: Long,
+        accion: AccionTarea,
+        token: Long,
+        plazo: Plazo = Plazo.HORA,
+    ) = cerrojo.withLock {
         if (Notificaciones.confirmacionVigente(context, id) != token || bloqueado(context)) return@withLock
         val ahora = SystemClock.elapsedRealtime()
         if (ahora >= token) return@withLock reponer(context, id)
@@ -167,11 +184,14 @@ object GestorAvisos {
         if (tarea == null || tarea.done) return@withLock retirar(context, setOf(id.toInt()))
         when (accion) {
             AccionTarea.HECHA -> {
-                dao.marcar(id, true)
-                repartir(context, listOf(id), Motivo.GUARDADA)
+                val repetir = MarcasLocales(context).activa(Funcion.REPETIR)
+                if (dao.completar(id, tarea.dueDate, repetir, System.currentTimeMillis()) != Completado.Nada) {
+                    repartir(context, listOf(id), Motivo.GUARDADA)
+                }
             }
             AccionTarea.POSPONER -> {
-                MarcasLocales(context).cambiarPospuestas(mapOf(id to Pospuesta(System.currentTimeMillis() + POSPONER)))
+                val hasta = plazo.hasta(System.currentTimeMillis())
+                MarcasLocales(context).cambiarPospuestas(mapOf(id to Pospuesta(hasta, tope = plazo.tope)))
                 repartir(context, listOf(id), Motivo.POSPUESTA)
             }
         }

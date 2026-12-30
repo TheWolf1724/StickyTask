@@ -46,6 +46,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.thewolf1724.stickytask.R
+import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.ThemePreference
 
 @Suppress("DEPRECATION") // La flecha es la del original.
@@ -62,6 +63,10 @@ fun MenuOpciones(
     onVerGuia: () -> Unit,
     onTema: (ThemePreference) -> Unit,
     onFiltro: (FilterType) -> Unit,
+    funciones: Set<Funcion> = Funcion.entries.filter { it.deFabrica }.toSet(),
+    onFuncion: (Funcion, Boolean) -> Unit = { _, _ -> },
+    estadoCopia: String = "Sin carpeta elegida",
+    onCarpeta: () -> Unit = {},
 ) {
     val colores = MaterialTheme.colorScheme
     Column(
@@ -108,6 +113,20 @@ fun MenuOpciones(
             Interruptor("Buscar al abrir la aplicación", buscarSolo, onBuscarSolo)
             Button(onClick = onVerGuia, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
                 Text("Ver guía")
+            }
+        }
+
+        Separador()
+        Seccion("Funciones")
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            for (funcion in Funcion.entries) {
+                Interruptor(funcion.titulo, funcion in funciones, { onFuncion(funcion, it) }, funcion.detalle)
+                if (funcion == Funcion.COPIA && funcion in funciones) {
+                    Text(estadoCopia, color = colores.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = onCarpeta, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
+                        Text("Cambiar carpeta")
+                    }
+                }
             }
         }
 
@@ -159,17 +178,19 @@ internal fun <T> Desplegable(
     opciones: List<T>,
     nombre: (T) -> String,
     onElegir: (T) -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp),
+    campo: Modifier = Modifier,
 ) {
     var abierto by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = abierto,
         onExpandedChange = { abierto = !abierto },
-        modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp).fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         TextField(
             value = seleccion,
             onValueChange = {},
-            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            modifier = campo.menuAnchor(MenuAnchorType.PrimaryNotEditable),
             readOnly = true,
             label = { Text(etiqueta) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abierto) },
@@ -190,19 +211,23 @@ internal fun <T> Desplegable(
 }
 
 @Composable
-private fun Interruptor(texto: String, activo: Boolean, onCambio: (Boolean) -> Unit) {
+private fun Interruptor(texto: String, activo: Boolean, onCambio: (Boolean) -> Unit, detalle: String? = null) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .toggleable(value = activo, role = Role.Switch, onValueChange = onCambio)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            texto,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(texto, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            if (detalle != null) {
+                Text(
+                    detalle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         Switch(checked = activo, onCheckedChange = null)
     }
 }

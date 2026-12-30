@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +39,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.thewolf1724.stickytask.atajos.Borrador
 import com.thewolf1724.stickytask.datos.Limites
+import com.thewolf1724.stickytask.datos.Repeticion
 import com.thewolf1724.stickytask.datos.Task
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -54,9 +57,14 @@ class Formulario {
     var titulo by mutableStateOf(TextFieldValue())
     var descripcion by mutableStateOf(TextFieldValue())
     var vencimiento by mutableLongStateOf(0L)
+
+    /** El que tenía al abrirse, para saber si se ha cambiado. */
+    var vencimientoInicial = 0L
+        private set
     var dias by mutableStateOf("0")
     var horas by mutableStateOf("0")
     var minutos by mutableStateOf("0")
+    var repeticion by mutableStateOf(Repeticion.NINGUNA)
 
     /** Distingue cada vez que se abre, para saber cuál se ha guardado. */
     var sesion = 0L
@@ -80,12 +88,32 @@ class Formulario {
         conFecha = true
     }
 
-    fun abrirNueva() = abrir(null, "", "", System.currentTimeMillis() + 24 * 60 * 60 * 1000L, 0)
+    fun abrirNueva(borrador: Borrador = Borrador()) = abrir(
+        null,
+        borrador.titulo,
+        borrador.descripcion,
+        System.currentTimeMillis() + 24 * 60 * 60 * 1000L,
+        0,
+        Repeticion.NINGUNA,
+    )
 
-    fun abrirEdicion(tarea: Task) =
-        abrir(tarea.id, tarea.title, tarea.description.orEmpty(), tarea.dueDate, tarea.notifyBefore)
+    fun abrirEdicion(tarea: Task) = abrir(
+        tarea.id,
+        tarea.title,
+        tarea.description.orEmpty(),
+        tarea.dueDate,
+        tarea.notifyBefore,
+        Repeticion.de(tarea.repeticion),
+    )
 
-    private fun abrir(id: Long?, titulo: String, descripcion: String, vencimiento: Long, preaviso: Long) {
+    private fun abrir(
+        id: Long?,
+        titulo: String,
+        descripcion: String,
+        vencimiento: Long,
+        preaviso: Long,
+        repeticion: Repeticion,
+    ) {
         sesion = Random.nextLong()
         editandoId = id
         conFecha = id != null
@@ -94,10 +122,12 @@ class Formulario {
         this.titulo = TextFieldValue(titulo)
         this.descripcion = TextFieldValue(descripcion)
         this.vencimiento = vencimiento
+        vencimientoInicial = vencimiento
         val (d, h, m) = desglosarPreaviso(preaviso)
         dias = d.toString()
         horas = h.toString()
         minutos = m.toString()
+        this.repeticion = repeticion
         abierto = true
     }
 
@@ -108,6 +138,7 @@ class Formulario {
                     it.abierto, it.editandoId, it.titulo.text, it.descripcion.text,
                     it.vencimiento, it.dias, it.horas, it.minutos,
                     it.sesion, it.conFecha, it.selector?.name, it.dialogo?.onSaveInstanceState() ?: it.estadoSelector,
+                    it.repeticion.valor, it.vencimientoInicial,
                 )
             },
             restore = { valores ->
@@ -124,6 +155,8 @@ class Formulario {
                     conFecha = valores[9] as Boolean
                     selector = (valores[10] as String?)?.let(Selector::valueOf)
                     estadoSelector = valores[11] as Bundle?
+                    repeticion = Repeticion.de(valores[12] as Int)
+                    vencimientoInicial = valores[13] as Long
                 }
             },
         )
@@ -131,7 +164,13 @@ class Formulario {
 }
 
 @Composable
-fun DialogoTarea(formulario: Formulario, formato: SimpleDateFormat, onGuardar: () -> Unit) {
+fun DialogoTarea(
+    formulario: Formulario,
+    formato: SimpleDateFormat,
+    repetir: Boolean = true,
+    selectoresOscuros: Boolean = true,
+    onGuardar: () -> Unit,
+) {
     val editando = formulario.editandoId != null
     AlertDialog(
         onDismissRequest = { formulario.abierto = false },
@@ -142,15 +181,20 @@ fun DialogoTarea(formulario: Formulario, formato: SimpleDateFormat, onGuardar: (
             TextButton(onClick = { formulario.abierto = false }) { Text("Cancelar") }
         },
         title = { Text(if (editando) "Editar Tarea" else "Nueva Tarea") },
-        text = { CamposTarea(formulario, formato) },
+        text = { CamposTarea(formulario, formato, repetir, selectoresOscuros) },
     )
 }
 
 @Composable
-private fun CamposTarea(formulario: Formulario, formato: SimpleDateFormat) {
+private fun CamposTarea(
+    formulario: Formulario,
+    formato: SimpleDateFormat,
+    repetir: Boolean,
+    selectoresOscuros: Boolean,
+) {
     val context = LocalContext.current
     val apilado = letraGrande()
-    SelectorAbierto(formulario)
+    SelectorAbierto(formulario, selectoresOscuros)
     // El desplazamiento solo se nota si el diálogo no cabe (pantalla pequeña, apaisada o con teclado).
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         OutlinedTextField(
@@ -215,6 +259,17 @@ private fun CamposTarea(formulario: Formulario, formato: SimpleDateFormat) {
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { campos(Modifier.weight(1f)) }
         }
+        if (repetir) {
+            Desplegable(
+                "Repetición",
+                formulario.repeticion.nombre,
+                Repeticion.entries,
+                { it.nombre },
+                { formulario.repeticion = it },
+                modifier = Modifier.padding(top = 16.dp),
+                campo = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -246,13 +301,19 @@ private fun CampoNumero(
 
 /** Selector de Android que toque, si hay alguno abierto. Al girar el móvil se vuelve a abrir como estaba. */
 @Composable
-private fun SelectorAbierto(formulario: Formulario) {
+private fun SelectorAbierto(formulario: Formulario, seguirTema: Boolean) {
     val context = LocalContext.current
+    // Con 0 sale el del tema de la actividad, que es claro.
+    val estilo = if (seguirTema && MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        android.R.style.Theme_Material_Dialog_Alert
+    } else {
+        0
+    }
     val selector = formulario.selector ?: return
     DisposableEffect(selector) {
         val dialogo = when (selector) {
-            Selector.FECHA -> selectorDeFecha(context, formulario)
-            Selector.HORA -> selectorDeHora(context, formulario)
+            Selector.FECHA -> selectorDeFecha(context, estilo, formulario)
+            Selector.HORA -> selectorDeHora(context, estilo, formulario)
         }
         // Aceptar la fecha ya ha pasado al selector de la hora: entonces no hay que cerrar nada.
         dialogo.setOnDismissListener { if (formulario.selector == selector) formulario.selector = null }
@@ -268,19 +329,19 @@ private fun SelectorAbierto(formulario: Formulario) {
     }
 }
 
-private fun selectorDeFecha(context: Context, formulario: Formulario): Dialog {
+private fun selectorDeFecha(context: Context, estilo: Int, formulario: Formulario): Dialog {
     val inicial = Calendar.getInstance()
     if (formulario.conFecha) inicial.timeInMillis = formulario.vencimiento
-    return DatePickerDialog(context, { _, anio, mes, dia ->
+    return DatePickerDialog(context, estilo, { _, anio, mes, dia ->
         // La fecha vale desde ya, con la hora que hubiera, aunque después se cancele la hora.
         formulario.cambiarVencimiento { set(anio, mes, dia) }
         formulario.selector = Selector.HORA
     }, inicial.get(Calendar.YEAR), inicial.get(Calendar.MONTH), inicial.get(Calendar.DAY_OF_MONTH))
 }
 
-private fun selectorDeHora(context: Context, formulario: Formulario): Dialog {
+private fun selectorDeHora(context: Context, estilo: Int, formulario: Formulario): Dialog {
     val inicial = Calendar.getInstance().apply { timeInMillis = formulario.vencimiento }
-    return TimePickerDialog(context, { _, hora, minuto ->
+    return TimePickerDialog(context, estilo, { _, hora, minuto ->
         formulario.cambiarVencimiento {
             set(Calendar.HOUR_OF_DAY, hora)
             set(Calendar.MINUTE, minuto)

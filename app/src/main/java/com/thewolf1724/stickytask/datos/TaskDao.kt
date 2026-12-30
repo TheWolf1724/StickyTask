@@ -8,6 +8,13 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** Lo que ha pasado al pulsar «Hecha». */
+sealed interface Completado {
+    data object Nada : Completado
+    data object Hecha : Completado
+    data class Repetida(val vence: Long) : Completado
+}
+
 @Dao
 interface TaskDao {
 
@@ -31,6 +38,23 @@ interface TaskDao {
 
     @Query("UPDATE tasks SET done = :hecha WHERE id = :id")
     suspend fun marcar(id: Long, hecha: Boolean)
+
+    /**
+     * «Hecha»: la que se repite pasa a su siguiente fecha y las demás quedan terminadas. No hace nada si ya no
+     * vence en [vence], para que dos pulsaciones no salten dos veces.
+     */
+    @Transaction
+    suspend fun completar(id: Long, vence: Long, repetir: Boolean, ahora: Long): Completado {
+        val tarea = porId(id)
+        if (tarea == null || tarea.done || tarea.dueDate != vence) return Completado.Nada
+        val siguiente = if (repetir) tarea.siguienteRepeticion(ahora) else null
+        if (siguiente == null) {
+            marcar(id, true)
+            return Completado.Hecha
+        }
+        actualizar(siguiente)
+        return Completado.Repetida(siguiente.dueDate)
+    }
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun borrar(id: Long)

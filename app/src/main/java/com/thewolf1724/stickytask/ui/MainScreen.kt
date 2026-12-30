@@ -56,8 +56,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thewolf1724.stickytask.actualizacion.ControlActualizacion
+import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Preferencias
+import com.thewolf1724.stickytask.datos.Repeticion
 import com.thewolf1724.stickytask.datos.Task
 import com.thewolf1724.stickytask.datos.ThemePreference
 import com.thewolf1724.stickytask.ui.tema.coloresPropios
@@ -89,6 +91,24 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     var bloqueoAvisado by rememberSaveable { mutableStateOf(false) }
     val marcas = remember { MarcasLocales(context) }
     var buscarSolo by remember { mutableStateOf(marcas.buscarSolo) }
+    val funciones by viewModel.funciones.collectAsStateWithLifecycle()
+    val estadoCopia by viewModel.estadoCopia.collectAsStateWithLifecycle()
+    val borrador by viewModel.borrador.collectAsStateWithLifecycle()
+    val carpeta = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::elegirCarpeta)
+    }
+    val elegirCarpeta = { abrir(context, "Este móvil no permite elegir carpetas") { carpeta.launch(null) } }
+
+    LaunchedEffect(borrador) {
+        val pedido = borrador ?: return@LaunchedEffect
+        if (formulario.abierto) {
+            Avisador.mostrar(context, "Termina antes la tarea que estás escribiendo")
+        } else {
+            formulario.abrirNueva(pedido)
+            alcance.launch { menu.close() }
+        }
+        viewModel.borradorAtendido()
+    }
 
     val importar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importar)
@@ -119,6 +139,7 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         pospuestas = pospuestas,
         alarmasExactas = alarmasExactas,
         onAlarmas = { Permisos.abrirAlarmas(context) },
+        repetir = Funcion.REPETIR in funciones,
     ) {
         MenuOpciones(
             tema = tema,
@@ -145,6 +166,17 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
             onVerGuia = onVerGuia,
             onTema = { alcance.launch { Preferencias.guardarTema(context, it) } },
             onFiltro = viewModel::filtrarPor,
+            funciones = funciones,
+            onFuncion = { funcion, activa ->
+                // La copia no se puede encender sin decir dónde.
+                if (funcion == Funcion.COPIA && activa && marcas.carpetaCopia == null) {
+                    elegirCarpeta()
+                } else {
+                    viewModel.cambiarFuncion(funcion, activa)
+                }
+            },
+            estadoCopia = estadoCopia,
+            onCarpeta = { elegirCarpeta() },
         )
     }
 
@@ -164,7 +196,13 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     }
 
     if (formulario.abierto) {
-        DialogoTarea(formulario, formato, onGuardar = { guardar(context, formulario, viewModel) })
+        DialogoTarea(
+            formulario,
+            formato,
+            onGuardar = { guardar(context, formulario, viewModel, Funcion.REPETIR in funciones) },
+            repetir = Funcion.REPETIR in funciones,
+            selectoresOscuros = Funcion.SELECTORES_OSCUROS in funciones,
+        )
     }
 
     // Una vez por apertura, y solo si hay algo de lo que avisar.
@@ -201,6 +239,7 @@ fun PantallaPrincipal(
     pospuestas: Map<Long, Long> = emptyMap(),
     alarmasExactas: Boolean = true,
     onAlarmas: () -> Unit = {},
+    repetir: Boolean = true,
     contenidoMenu: @Composable () -> Unit,
 ) {
     val seguro = zonaSegura
@@ -250,6 +289,7 @@ fun PantallaPrincipal(
                             onMarcar = { onMarcar(tarea) },
                             enResumen = tarea.id in enResumen,
                             pospuestaHasta = pospuestas[tarea.id],
+                            repetir = repetir,
                         )
                     }
                     item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -310,7 +350,7 @@ private fun abrir(context: Context, error: String, lanzar: () -> Unit) = try {
     Avisador.mostrar(context, error)
 }
 
-private fun guardar(context: Context, formulario: Formulario, viewModel: TaskViewModel) {
+private fun guardar(context: Context, formulario: Formulario, viewModel: TaskViewModel, repetir: Boolean) {
     val titulo = formulario.titulo.text
     if (titulo.isBlank()) {
         Avisador.mostrar(context, "El título no puede estar vacío")
@@ -318,11 +358,25 @@ private fun guardar(context: Context, formulario: Formulario, viewModel: TaskVie
     }
     val descripcion = formulario.descripcion.text
     val preaviso = preavisoEnMs(formulario.dias, formulario.horas, formulario.minutos)
+    var repeticion = formulario.repeticion
+    if (!repeticion.admitePreaviso(preaviso)) {
+        if (repetir) {
+            Avisador.mostrar(context, "El preaviso tiene que ser menor que la repetición")
+            return
+        }
+        // Apagadas no se ve el selector: la repetición guardada ya no vale con este preaviso.
+        repeticion = Repeticion.NINGUNA
+    }
     val id = formulario.editandoId
     if (id == null) {
-        viewModel.crear(formulario.sesion, titulo, descripcion, formulario.vencimiento, preaviso)
+        viewModel.crear(
+            formulario.sesion, titulo, descripcion, formulario.vencimiento, preaviso, repeticion.valor,
+        )
     } else {
-        viewModel.editar(formulario.sesion, id, titulo, descripcion, formulario.vencimiento, preaviso)
+        viewModel.editar(
+            formulario.sesion, id, titulo, descripcion, formulario.vencimiento, preaviso, repeticion.valor,
+            formulario.vencimientoInicial,
+        )
     }
 }
 

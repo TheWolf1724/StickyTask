@@ -3,20 +3,30 @@ package com.thewolf1724.stickytask.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.thewolf1724.stickytask.atajos.Borrador
+import com.thewolf1724.stickytask.atajos.aplicarComponente
 import com.thewolf1724.stickytask.avisos.GestorAvisos
 import com.thewolf1724.stickytask.avisos.Motivo
 import com.thewolf1724.stickytask.avisos.Notificaciones
 import com.thewolf1724.stickytask.avisos.repartirAvisos
+import com.thewolf1724.stickytask.datos.Completado
+import com.thewolf1724.stickytask.datos.CopiaAutomatica
 import com.thewolf1724.stickytask.datos.CopiaJson
 import com.thewolf1724.stickytask.datos.CopiaRechazada
+import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Task
 import com.thewolf1724.stickytask.datos.TaskDatabase
 import java.io.FileNotFoundException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -79,7 +89,86 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val tareas: StateFlow<List<Task>> = combine(todas, _conHechas, _filtro, ahora, ::filtrar)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val aplazadas = MarcasLocales(application).observarPospuestas()
+    private val marcas = MarcasLocales(application)
+
+    private val _funciones = MutableStateFlow(marcas.activas())
+
+    /** Lo que está encendido en el menú. */
+    val funciones = _funciones.asStateFlow()
+
+    private val _estadoCopia = MutableStateFlow(textoCopia())
+
+    /** Cómo ha ido la copia automática, para enseñarlo en el menú. */
+    val estadoCopia = _estadoCopia.asStateFlow()
+
+    private val _borrador = MutableStateFlow<Borrador?>(null)
+
+    /** Tarea nueva pedida desde fuera (Compartir, ajustes rápidos o widget), aún sin atender. */
+    val borrador = _borrador.asStateFlow()
+
+    fun pedirNueva(borrador: Borrador) {
+        _borrador.value = borrador
+    }
+
+    fun borradorAtendido() {
+        _borrador.value = null
+    }
+
+    fun cambiarFuncion(funcion: Funcion, activa: Boolean) {
+        marcas.cambiar(funcion, activa)
+        _funciones.value = marcas.activas()
+        aplicarComponente(contexto, funcion, activa)
+        when (funcion) {
+            // Para que el widget se entere.
+            Funcion.WIDGET -> revisarAvisos()
+            Funcion.COPIA -> if (activa) copiarAhora()
+            else -> Unit
+        }
+    }
+
+    /** La carpeta elegida para la copia automática: se guarda el permiso y se hace la primera. */
+    fun elegirCarpeta(carpeta: Uri) {
+        val permisos = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val resolver = contexto.contentResolver
+        try {
+            resolver.takePersistableUriPermission(carpeta, permisos)
+        } catch (e: SecurityException) {
+            Log.e(REGISTRO, "No se puede conservar el permiso de la carpeta", e)
+            Avisador.mostrar(contexto, "No se puede usar esa carpeta")
+            return
+        }
+        val anterior = marcas.carpetaCopia
+        if (anterior != null && anterior != carpeta.toString()) {
+            try {
+                resolver.releasePersistableUriPermission(Uri.parse(anterior), permisos)
+            } catch (e: SecurityException) {
+                Log.w(REGISTRO, "El permiso de la carpeta anterior ya no existía", e)
+            }
+        }
+        marcas.carpetaCopia = carpeta.toString()
+        cambiarFuncion(Funcion.COPIA, true)
+    }
+
+    private fun copiarAhora() = trabajar("La copia automática ha fallado") {
+        // Sin tareas no se escribe nada, así que tampoco se anuncia.
+        if (dao.todas().isEmpty()) return@trabajar null
+        val bien = CopiaAutomatica.tras(contexto)
+        _estadoCopia.value = textoCopia()
+        if (bien) "Copia guardada" else "La copia automática ha fallado"
+    }
+
+    private fun textoCopia(): String {
+        val instante = marcas.ultimaCopia
+        val cuando = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(instante))
+        return when {
+            marcas.carpetaCopia == null -> "Sin carpeta elegida"
+            instante == 0L -> "Aún no se ha guardado ninguna copia"
+            marcas.ultimaCopiaFallo -> "La última copia ha fallado ($cuando). Prueba a elegir otra vez la carpeta."
+            else -> "Última copia: $cuando"
+        }
+    }
+
+    private val aplazadas = marcas.observarPospuestas()
 
     /** Hasta cuándo está pospuesto el aviso de cada tarea que aún no ha vuelto a avisar. */
     val pospuestas: StateFlow<Map<Long, Long>> = combine(aplazadas, ahora) { lista, instante ->
@@ -111,7 +200,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun revisarAvisos() {
         _avisosActivos.value = Notificaciones.activas(contexto)
+        _estadoCopia.value = textoCopia()
         _alarmasExactas.value = Permisos.alarmasExactas(contexto)
+        // La que falló se reintenta al volver a la aplicación.
+        if (marcas.ultimaCopiaFallo && marcas.activa(Funcion.COPIA)) copiarAhora()
         trabajar("No se han podido revisar los avisos") {
             GestorAvisos.revisarTodas(contexto, Motivo.APERTURA)
             null
@@ -132,8 +224,22 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         trabajar("No se ha podido guardar la tarea", alTerminar = { guardando = null }, accion = accion)
     }
 
-    fun crear(sesion: Long, titulo: String, descripcion: String, vencimiento: Long, preaviso: Long) = guardar(sesion) {
-        val nueva = Task(title = titulo, description = descripcion, dueDate = vencimiento, notifyBefore = preaviso)
+    fun crear(
+        sesion: Long,
+        titulo: String,
+        descripcion: String,
+        vencimiento: Long,
+        preaviso: Long,
+        repeticion: Int = 0,
+    ) = guardar(sesion) {
+        val nueva = Task(
+            title = titulo,
+            description = descripcion,
+            dueDate = vencimiento,
+            notifyBefore = preaviso,
+            repeticion = repeticion,
+            ancla = if (repeticion == 0) 0 else vencimiento,
+        )
         val id = dao.insertarSiEsUnica(nueva) ?: return@guardar YA_EXISTE
         _guardada.value = sesion
         conAviso(listOf(id), "Tarea añadida")
@@ -146,22 +252,57 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         descripcion: String,
         vencimiento: Long,
         preaviso: Long,
+        repeticion: Int = 0,
+        vencimientoInicial: Long? = null,
     ) = guardar(sesion) {
         val actual = dao.porId(id) ?: return@guardar "Esta tarea ya no existe"
+        // Si no se ha tocado la fecha, vale la de ahora: desde la notificación puede haber avanzado.
+        val vence = if (vencimiento == vencimientoInicial) actual.dueDate else vencimiento
         val cambiada = actual.copy(
             title = titulo,
             description = descripcion,
-            dueDate = vencimiento,
+            dueDate = vence,
             notifyBefore = preaviso,
+            repeticion = repeticion,
+            // Si no cambian ni la fecha ni la repetición, se sigue contando desde donde se empezó.
+            ancla = when {
+                repeticion == 0 -> 0
+                repeticion == actual.repeticion && vence == actual.dueDate && actual.ancla != 0L -> actual.ancla
+                else -> vence
+            },
         )
         if (!dao.actualizarSiEsUnica(cambiada)) return@guardar YA_EXISTE
         _guardada.value = sesion
         conAviso(listOf(id), "Tarea actualizada")
     }
 
-    fun marcar(tarea: Task) = trabajar("No se ha podido cambiar la tarea") {
-        dao.marcar(tarea.id, !tarea.done)
-        conAviso(listOf(tarea.id), if (tarea.done) "Tarea deshecha" else "Tarea hecha")
+    // Solo se usa en el hilo principal.
+    private val ultimaHecha = mutableMapOf<Long, Long>()
+
+    fun marcar(tarea: Task) {
+        // Una repetitiva sigue en la lista con otra fecha: un segundo toque seguido se saltaría una.
+        if (!tarea.done && tarea.repeticion != 0) {
+            val ahora = SystemClock.elapsedRealtime()
+            val anterior = ultimaHecha.put(tarea.id, ahora)
+            if (anterior != null && ahora - anterior < DOBLE_TOQUE) return
+        }
+        cambiarHecha(tarea)
+    }
+
+    private fun cambiarHecha(tarea: Task) = trabajar("No se ha podido cambiar la tarea") {
+        if (tarea.done) {
+            dao.marcar(tarea.id, false)
+            return@trabajar conAviso(listOf(tarea.id), "Tarea deshecha")
+        }
+        val repetir = marcas.activa(Funcion.REPETIR)
+        when (val hecho = dao.completar(tarea.id, tarea.dueDate, repetir, System.currentTimeMillis())) {
+            Completado.Nada -> null
+            Completado.Hecha -> conAviso(listOf(tarea.id), "Tarea hecha")
+            is Completado.Repetida -> {
+                val proxima = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(hecho.vence))
+                conAviso(listOf(tarea.id), "Hecha. Próxima: $proxima")
+            }
+        }
     }
 
     fun borrar(id: Long) = trabajar("No se ha podido eliminar la tarea") {
@@ -170,14 +311,19 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Con el cambio ya guardado, pone al día los avisos; si eso falla, lo dice sin dar por perdido el cambio. */
-    private suspend fun conAviso(ids: List<Long>, hecho: String): String = try {
-        GestorAvisos.revisarVarias(contexto, ids, Motivo.GUARDADA)
-        hecho
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.e(REGISTRO, "No se pudo poner al día el aviso", e)
-        "$hecho, pero su aviso no se ha podido poner al día"
+    private suspend fun conAviso(ids: List<Long>, hecho: String): String {
+        val mensaje = try {
+            GestorAvisos.revisarVarias(contexto, ids, Motivo.GUARDADA)
+            hecho
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(REGISTRO, "No se pudo poner al día el aviso", e)
+            "$hecho, pero su aviso no se ha podido poner al día"
+        }
+        val copiada = CopiaAutomatica.tras(contexto)
+        _estadoCopia.value = textoCopia()
+        return if (copiada) mensaje else "$mensaje. La copia automática ha fallado"
     }
 
     fun exportar(destino: Uri) = trabajar("Error al exportar") {
@@ -229,6 +375,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val REGISTRO = "TaskViewModel"
+        const val DOBLE_TOQUE = 1_500L
         const val YA_EXISTE = "Ya existe una tarea idéntica"
     }
 }

@@ -43,13 +43,14 @@ enum class PaginaGuia(val titulo: String, val texto: String, val permiso: Boolea
     CREAR(
         "Crear una tarea",
         "Pulsa el botón de añadir. Escribe un título, una descripción si quieres, y elige fecha y hora.\n\n" +
-            "En «Tiempo de Pre-aviso» indicas con cuánta antelación quieres el aviso.",
+            "En «Tiempo de Pre-aviso» indicas con cuánta antelación quieres el aviso, y en «Repetición», si vuelve " +
+            "cada día, semana, mes o año.",
     ),
     AVISO(
         "El aviso se queda fijo",
         "A su hora aparece una notificación que sigue ahí mientras la tarea esté pendiente.\n\n" +
             "Algunas versiones de Android permiten borrarla; en ese caso vuelve a aparecer, sin sonar.\n\n" +
-            "Al desplegarla puedes marcarla como hecha o posponerla una hora; siempre te pide que lo confirmes.",
+            "Al desplegarla puedes marcarla como hecha o posponerla; siempre te pide que lo confirmes.",
     ),
     GESTIONAR(
         "Terminar, editar o eliminar",
@@ -59,7 +60,8 @@ enum class PaginaGuia(val titulo: String, val texto: String, val permiso: Boolea
     MENU(
         "Filtros y tema",
         "En el menú eliges qué tareas ver: todas, las que están sin atrasar o las atrasadas. " +
-            "También el tema: claro, oscuro o el del sistema.",
+            "También el tema: claro, oscuro o el del sistema.\n\nEn «Funciones» enciendes o apagas lo que " +
+            "quieras usar: repeticiones, copia automática en una carpeta, widget, botón en ajustes rápidos…",
     ),
     COPIA(
         "Exportar e importar",

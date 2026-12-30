@@ -5,4 +5,7 @@
     <color name="apptaskicon_background">#F5E0C2</color>
     <!-- Solo se usa en values-night. -->
     <color name="fondo_arranque">#FFFAFAFA</color>
+    <color name="widget_fondo">#FFFFFBFE</color>
+    <color name="widget_titulo">#FF4F378B</color>
+    <color name="widget_texto">#FF1C1B1F</color>
 </resources>

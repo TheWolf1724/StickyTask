@@ -2,4 +2,7 @@
 <!-- Sticky Task · Autor: TheWolf1724 -->
 <resources>
     <string name="app_name">Sticky Task</string>
+    <string name="widget_vacio">Sin tareas pendientes</string>
+    <string name="widget_desactivado">Widget desactivado</string>
+    <string name="widget_nueva">Nueva tarea</string>
 </resources>

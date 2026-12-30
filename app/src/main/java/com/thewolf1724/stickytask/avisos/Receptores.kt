@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.thewolf1724.stickytask.actualizacion.GestorDescarga
+import com.thewolf1724.stickytask.datos.CopiaAutomatica
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,11 +32,20 @@ class AccionesReceiver : BroadcastReceiver() {
         val accion = intent.action ?: return
         if (id == -1L) return
         val tarea = AccionTarea.entries.find { accion == PEDIR + it.name || accion == CONFIRMAR + it.name }
+        val plazo = Plazo.entries.find { accion == PLAZO + it.name }
         enSegundoPlano {
             when {
+                plazo != null -> GestorAvisos.confirmar(context, id, AccionTarea.POSPONER, token, plazo)
                 tarea == null -> GestorAvisos.descartarConfirmacion(context, id, token)
                 accion.startsWith(PEDIR) -> GestorAvisos.pedirConfirmacion(context, id, tarea)
-                else -> GestorAvisos.confirmar(context, id, tarea, token)
+                else -> {
+                    try {
+                        GestorAvisos.confirmar(context, id, tarea, token)
+                    } finally {
+                        // Aunque falle el aviso, el cambio puede haberse guardado ya.
+                        if (tarea == AccionTarea.HECHA) CopiaAutomatica.tras(context)
+                    }
+                }
             }
         }
     }
@@ -43,6 +53,7 @@ class AccionesReceiver : BroadcastReceiver() {
     companion object {
         const val PEDIR = "com.thewolf1724.stickytask.PEDIR_"
         const val CONFIRMAR = "com.thewolf1724.stickytask.CONFIRMAR_"
+        const val PLAZO = "com.thewolf1724.stickytask.PLAZO_"
         const val CANCELAR = "com.thewolf1724.stickytask.CANCELAR"
         const val CADUCAR = "com.thewolf1724.stickytask.CADUCAR"
     }

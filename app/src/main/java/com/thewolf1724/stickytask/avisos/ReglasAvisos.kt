@@ -37,8 +37,31 @@ fun momentoDelAviso(task: Task): Long {
     return fecha.timeInMillis - task.notifyBefore % DIA
 }
 
-/** Lo que se retrasa un aviso con el botón «Posponer». */
+/** Lo que se retrasa un aviso con «Posponer» si no se puede elegir. */
 const val POSPONER = 60 * 60 * 1000L
+
+private const val HORA_DE_MANANA = 9
+
+/** Lo que se puede elegir al posponer. [tope] es lo máximo que puede llegar a esperar. */
+enum class Plazo(val boton: String, val tope: Long) {
+    CUARTO("15 min", POSPONER / 4),
+    HORA("1 hora", POSPONER),
+
+    /** Mañana a las 9:00: desde pasada la medianoche son 33 horas, más la del cambio de hora. */
+    MANANA("Mañana", 34 * POSPONER);
+
+    fun hasta(ahora: Long): Long {
+        if (this != MANANA) return ahora + tope
+        val fecha = Calendar.getInstance()
+        fecha.timeInMillis = ahora
+        fecha.add(Calendar.DAY_OF_MONTH, 1)
+        fecha.set(Calendar.HOUR_OF_DAY, HORA_DE_MANANA)
+        fecha.set(Calendar.MINUTE, 0)
+        fecha.set(Calendar.SECOND, 0)
+        fecha.set(Calendar.MILLISECOND, 0)
+        return fecha.timeInMillis
+    }
+}
 
 /** Cuándo toca el aviso, contando con que se haya pospuesto. */
 fun instanteDelAviso(task: Task, pospuesta: Pospuesta?, ahora: Long): Long {

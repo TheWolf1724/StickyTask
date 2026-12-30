@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.thewolf1724.stickytask.avisos.momentoDelAviso
+import com.thewolf1724.stickytask.datos.Repeticion
 import com.thewolf1724.stickytask.datos.Task
 import com.thewolf1724.stickytask.ui.tema.coloresPropios
 import java.text.SimpleDateFormat
@@ -40,6 +41,7 @@ fun TarjetaTarea(
     onMarcar: () -> Unit,
     enResumen: Boolean = false,
     pospuestaHasta: Long? = null,
+    repetir: Boolean = true,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -56,12 +58,12 @@ fun TarjetaTarea(
                     Estado(tarea, ahora, avisosActivos, enResumen, pospuestaHasta)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Contenido(tarea)
+                Contenido(tarea, repetir)
             } else {
                 Row {
                     Column(modifier = Modifier.weight(1f)) {
                         Fecha(tarea, formato)
-                        Contenido(tarea)
+                        Contenido(tarea, repetir)
                     }
                     Column(
                         modifier = Modifier.padding(start = 8.dp),
@@ -106,11 +108,15 @@ private fun Fecha(tarea: Task, formato: SimpleDateFormat) = Text(
 )
 
 @Composable
-private fun Contenido(tarea: Task) {
+private fun Contenido(tarea: Task, repetir: Boolean) {
     val letra = MaterialTheme.typography
     Text(tarea.title, style = letra.titleMedium)
     Spacer(modifier = Modifier.height(4.dp))
     tarea.description?.let { Text(it, style = letra.bodySmall) }
+    val cada = Repeticion.de(tarea.repeticion)
+    if (repetir && cada != Repeticion.NINGUNA) {
+        Text("Se repite ${cada.nombre.lowercase()}", color = MaterialTheme.colorScheme.primary, style = letra.bodySmall)
+    }
     Spacer(modifier = Modifier.height(4.dp))
 }
 

@@ -19,6 +19,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import com.thewolf1724.stickytask.MainActivity
 import com.thewolf1724.stickytask.R
+import com.thewolf1724.stickytask.datos.Funcion
+import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Task
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -85,7 +87,9 @@ object Notificaciones {
         val fecha = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("es-ES")).format(Date(task.dueDate))
         val descripcion = task.description?.takeUnless { it.isBlank() } ?: "No hay descripción"
 
-        val texto = confirmar?.accion?.pregunta ?: fecha
+        val elegir = confirmar?.accion == AccionTarea.POSPONER &&
+            MarcasLocales(context).activa(Funcion.ELEGIR_POSPONER)
+        val texto = if (elegir) "¿Cuánto posponer el aviso?" else confirmar?.accion?.pregunta ?: fecha
         val ampliado = if (confirmar == null) "$fecha\n\n$descripcion" else "$texto\n\n$fecha"
         val notificacion = base(context, task.id, task.title.ifBlank { "Sin Título" }, texto, ampliado)
             // Grupo propio: sin él, Android juntaría varias en una y se moverían de sitio al pulsar un botón.
@@ -101,8 +105,17 @@ object Notificaciones {
         } else {
             val token = confirmar.token
             notificacion.addExtras(bundleOf(EXTRA_CONFIRMACION to token))
-                .addAction(0, "Confirmar", boton(context, AccionesReceiver.CONFIRMAR + confirmar.accion.name, task.id, token))
-                .addAction(0, "Cancelar", boton(context, AccionesReceiver.CANCELAR, task.id, token))
+            if (elegir) {
+                // Android solo enseña tres botones: elegir ya confirma y, si no se elige, vuelven los de antes.
+                for (plazo in Plazo.entries) {
+                    val intent = boton(context, AccionesReceiver.PLAZO + plazo.name, task.id, token)
+                    notificacion.addAction(0, plazo.boton, intent)
+                }
+            } else {
+                val si = boton(context, AccionesReceiver.CONFIRMAR + confirmar.accion.name, task.id, token)
+                notificacion.addAction(0, "Confirmar", si)
+                    .addAction(0, "Cancelar", boton(context, AccionesReceiver.CANCELAR, task.id, token))
+            }
         }
         if (enSilencio) {
             notificacion.setSilent(true)
