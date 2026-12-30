@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thewolf1724.stickytask.actualizacion.ControlActualizacion
 import com.thewolf1724.stickytask.datos.Categoria
+import com.thewolf1724.stickytask.datos.Deshacible
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.Preferencias
@@ -110,6 +111,8 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
     val papelera by viewModel.papelera.collectAsStateWithLifecycle()
     val eliminada by viewModel.eliminada.collectAsStateWithLifecycle()
     val historial by viewModel.historial.collectAsStateWithLifecycle()
+    val deshacibles by viewModel.deshacibles.collectAsStateWithLifecycle()
+    val sencillo by viewModel.sencillo.collectAsStateWithLifecycle()
     var verCategorias by rememberSaveable { mutableStateOf(false) }
     var verPapelera by rememberSaveable { mutableStateOf(false) }
     val mensajes = remember { SnackbarHostState() }
@@ -173,6 +176,8 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
         busqueda = busqueda,
         onBusqueda = if (Funcion.BUSCADOR in funciones) viewModel::buscar else null,
         mensajes = mensajes,
+        deshacibles = if (Funcion.DESHACER in funciones) deshacibles else emptyMap(),
+        onDeshacerHecha = { viewModel.deshacerHecha(it.id) },
     ) {
         MenuOpciones(
             tema = tema,
@@ -209,6 +214,8 @@ fun MainScreen(tema: ThemePreference, viewModel: TaskViewModel, onVerGuia: () ->
                 }
             },
             estadoCopia = estadoCopia,
+            sencillo = sencillo,
+            onSencillo = viewModel::cambiarSencillo,
             onCarpeta = { elegirCarpeta() },
             categorias = categorias,
             categoriaFiltrada = categoriaFiltrada,
@@ -312,6 +319,8 @@ fun PantallaPrincipal(
     busqueda: String? = null,
     onBusqueda: ((String?) -> Unit)? = null,
     mensajes: SnackbarHostState? = null,
+    deshacibles: Map<Long, Deshacible> = emptyMap(),
+    onDeshacerHecha: (Task) -> Unit = {},
     contenidoMenu: @Composable () -> Unit,
 ) {
     val seguro = zonaSegura
@@ -387,6 +396,13 @@ fun PantallaPrincipal(
                             onHistorial = onHistorial
                                 ?.takeIf { tarea.repeticion != 0 }
                                 ?.let { { it(tarea) } },
+                            // Solo mientras siga en la fecha a la que la llevó esa «Hecha».
+                            onDeshacerHecha = deshacibles[tarea.id]
+                                ?.takeIf {
+                                    !tarea.done && tarea.repeticion != 0 && it.despues == tarea.dueDate &&
+                                        it.ancla == tarea.ancla
+                                }
+                                ?.let { { onDeshacerHecha(tarea) } },
                         )
                     }
                     item { Spacer(modifier = Modifier.height(72.dp)) }

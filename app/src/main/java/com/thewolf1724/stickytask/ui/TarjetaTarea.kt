@@ -47,6 +47,7 @@ fun TarjetaTarea(
     repetir: Boolean = true,
     categoria: Categoria? = null,
     onHistorial: (() -> Unit)? = null,
+    onDeshacerHecha: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -63,12 +64,12 @@ fun TarjetaTarea(
                     Estado(tarea, ahora, avisosActivos, enResumen, pospuestaHasta)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Contenido(tarea, repetir, categoria, onHistorial)
+                Contenido(tarea, repetir, categoria, onHistorial, onDeshacerHecha)
             } else {
                 Row {
                     Column(modifier = Modifier.weight(1f)) {
                         Fecha(tarea, formato)
-                        Contenido(tarea, repetir, categoria, onHistorial)
+                        Contenido(tarea, repetir, categoria, onHistorial, onDeshacerHecha)
                     }
                     Column(
                         modifier = Modifier.padding(start = 8.dp),
@@ -113,7 +114,13 @@ private fun Fecha(tarea: Task, formato: SimpleDateFormat) = Text(
 )
 
 @Composable
-private fun Contenido(tarea: Task, repetir: Boolean, categoria: Categoria?, onHistorial: (() -> Unit)?) {
+private fun Contenido(
+    tarea: Task,
+    repetir: Boolean,
+    categoria: Categoria?,
+    onHistorial: (() -> Unit)?,
+    onDeshacerHecha: (() -> Unit)?,
+) {
     val letra = MaterialTheme.typography
     if (categoria != null) MarcaDeCategoria(categoria, Modifier.padding(top = 4.dp))
     Text(tarea.title, style = letra.titleMedium)
@@ -125,6 +132,9 @@ private fun Contenido(tarea: Task, repetir: Boolean, categoria: Categoria?, onHi
     }
     if (onHistorial != null) {
         TextButton(onClick = onHistorial, contentPadding = PaddingValues(0.dp)) { Text("Historial") }
+    }
+    if (onDeshacerHecha != null) {
+        TextButton(onClick = onDeshacerHecha, contentPadding = PaddingValues(0.dp)) { Text("Deshacer «Hecha»") }
     }
     Spacer(modifier = Modifier.height(4.dp))
 }

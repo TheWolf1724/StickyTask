@@ -17,6 +17,8 @@ Jetpack Compose.
 - Tareas repetitivas: cada día, semana, mes o año, cada varios de ellos o ciertos días de la semana. Al
   marcarla como hecha, la misma tarea pasa a la siguiente fecha y queda apuntada en su historial.
 - Papelera de 30 días, con «Deshacer» al eliminar.
+- Deshacer un «Hecha» de una tarea repetitiva durante 24 horas.
+- Modo sencillo, que oculta las funciones avanzadas.
 - Crear tareas desde el menú «Compartir» de otras aplicaciones, desde un botón en los ajustes rápidos o desde
   el widget.
 - Widget con las cinco próximas tareas, que se pueden marcar como hechas desde él.

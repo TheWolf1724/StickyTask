@@ -21,12 +21,15 @@ class Copiada(
     val categoria: String? = null,
     val color: Int = 0,
     val historial: List<Long> = emptyList(),
+    /** Categorías sin ninguna tarea; vienen en la primera. */
+    val otras: List<Categoria> = emptyList(),
 )
 
 /**
  * Formato de la copia: lista de objetos id, title, description, dueDate, notifyBefore y done,
  * más repeat, anchor, every y weekdays en las que se repiten, noDate y pinned en las que no tienen fecha,
- * category y categoryColor en las que tienen categoría, y history.
+ * category y categoryColor en las que tienen categoría, y history. Las categorías sin tareas van en categories,
+ * dentro de la primera: la lista sigue siendo solo de tareas, que las versiones anteriores saben leer.
  * Es el mismo de la aplicación antigua, para poder importar sus tareas.
  */
 object CopiaJson {
@@ -43,6 +46,8 @@ object CopiaJson {
         val porId = categorias.associateBy { it.id }
         val veces = historial.groupBy { it.tarea }
         val lista = JsonArray()
+        val usadas = tareas.mapTo(HashSet()) { it.categoria }
+        var vacias = categorias.filter { !it.fija && it.id !in usadas }
         for (tarea in tareas) {
             lista.add(JsonObject().apply {
                 addProperty("id", tarea.id)
@@ -66,6 +71,17 @@ object CopiaJson {
                 porId[tarea.categoria]?.let {
                     addProperty("category", it.nombre)
                     addProperty("categoryColor", it.color)
+                }
+                if (vacias.isNotEmpty()) {
+                    add("categories", JsonArray().also { otras ->
+                        vacias.forEach {
+                            otras.add(JsonObject().apply {
+                                addProperty("name", it.nombre)
+                                addProperty("color", it.color)
+                            })
+                        }
+                    })
+                    vacias = emptyList()
                 }
                 veces[tarea.id]?.let { hechas ->
                     add("history", JsonArray().also { lista -> hechas.forEach { lista.add(it.instante) } })
@@ -130,12 +146,14 @@ object CopiaJson {
     private fun leerTarea(lector: JsonReader): Copiada {
         val valores = mutableMapOf<String, String?>()
         var historial = emptyList<Long>()
+        var otras = emptyList<Categoria>()
         lector.beginObject()
         while (lector.hasNext()) {
             val campo = lector.nextName()
             when (campo) {
                 in CAMPOS -> valores[campo] = leerValor(lector)
                 "history" -> historial = leerHistorial(lector)
+                "categories" -> otras = leerCategorias(lector)
                 else -> lector.skipValue()
             }
         }
@@ -161,9 +179,36 @@ object CopiaJson {
             cada = if (repite) cada.coerceIn(1L, Repeticion.INTERVALOS.last.toLong()).toInt() else 1,
             diasSemana = if (repeticion == Repeticion.SEMANAL) dias.toInt() and Repeticion.TODOS_LOS_DIAS else 0,
         )
-        val categoria = valores["category"]?.trim()?.take(Limites.NOMBRE_CATEGORIA)?.ifEmpty { null }
-        val color = valores["categoryColor"]?.let(::entero) ?: 0
-        return Copiada(tarea, categoria, color.coerceIn(0L, Categoria.COLORES - 1L).toInt(), historial)
+        val categoria = nombreDeCategoria(valores["category"])
+        return Copiada(tarea, categoria, color(valores["categoryColor"]), historial, otras)
+    }
+
+    private fun nombreDeCategoria(texto: String?): String? =
+        texto?.trim()?.take(Limites.NOMBRE_CATEGORIA)?.ifEmpty { null }
+
+    private fun color(texto: String?): Int =
+        (texto?.let(::entero) ?: 0).coerceIn(0L, Categoria.COLORES - 1L).toInt()
+
+    private fun leerCategorias(lector: JsonReader): List<Categoria> {
+        if (lector.peek() != JsonToken.BEGIN_ARRAY) {
+            lector.skipValue()
+            return emptyList()
+        }
+        val leidas = mutableListOf<Categoria>()
+        lector.beginArray()
+        while (lector.hasNext()) {
+            val valores = mutableMapOf<String, String?>()
+            lector.beginObject()
+            while (lector.hasNext()) {
+                val campo = lector.nextName()
+                if (campo == "name" || campo == "color") valores[campo] = leerValor(lector) else lector.skipValue()
+            }
+            lector.endObject()
+            val nombre = nombreDeCategoria(valores["name"]) ?: continue
+            if (leidas.size < Limites.CATEGORIAS) leidas += Categoria(nombre = nombre, color = color(valores["color"]))
+        }
+        lector.endArray()
+        return leidas
     }
 
     /** Se guardan las primeras, que son las más recientes. */

@@ -18,8 +18,8 @@ android {
         applicationId = "com.thewolf1724.stickytask"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.5.0"
+        versionCode = 11
+        versionName = "1.6.0"
     }
 
     // La clave de firma vive fuera del repositorio, en ~/.stickytask/. Sin ella, el release no se compila

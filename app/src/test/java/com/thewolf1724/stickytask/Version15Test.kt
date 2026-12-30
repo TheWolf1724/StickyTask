@@ -243,6 +243,67 @@ class Version15Test {
         assertTrue(dao.importar(leidas).isEmpty())
     }
 
+    @Test
+    fun `deshacer una hecha de una repetitiva recupera la fecha y quita el apunte`() = runBlocking {
+        val vence = System.currentTimeMillis() - hora
+        val id = dao.insertar(
+            Task(title = "Regar", description = null, dueDate = vence, notifyBefore = 0, repeticion = Repeticion.DIARIA.valor),
+        )
+        GestorAvisos.completar(app, id, vence)
+        val ultima = marcas.deshacibles().getValue(id)
+        assertTrue(ultima.vigente(System.currentTimeMillis()))
+        assertFalse(ultima.vigente(ultima.instante + 25 * hora))
+        // Con la repetición cambiada desde entonces, no se toca.
+        val avanzada = dao.porId(id)!!
+        dao.actualizar(avanzada.copy(repeticion = Repeticion.SEMANAL.valor, ancla = avanzada.dueDate))
+        assertFalse(dao.deshacerHecha(id, ultima.despues, ultima.antes, ultima.ancla, ultima.instante))
+        dao.actualizar(avanzada)
+        assertTrue(dao.deshacerHecha(id, ultima.despues, ultima.antes, ultima.ancla, ultima.instante))
+        assertEquals(vence, dao.porId(id)!!.dueDate)
+        assertTrue(dao.historial(id).isEmpty())
+        // Ya deshecha, o con otra fecha, no se vuelve a tocar.
+        assertFalse(dao.deshacerHecha(id, ultima.despues, ultima.antes, ultima.ancla, ultima.instante))
+    }
+
+    @Test
+    fun `el modo sencillo oculta lo avanzado sin tocar los interruptores`() {
+        marcas.cambiar(Funcion.BUSCADOR, false)
+        marcas.sencillo = true
+        assertFalse(marcas.activa(Funcion.CATEGORIAS))
+        assertTrue(marcas.encendida(Funcion.CATEGORIAS))
+        assertTrue(marcas.activa(Funcion.REPETIR))
+        assertTrue(marcas.activa(Funcion.PAPELERA))
+        marcas.sencillo = false
+        assertTrue(marcas.activa(Funcion.CATEGORIAS))
+        assertFalse(marcas.activa(Funcion.BUSCADOR))
+    }
+
+    @Test
+    fun `la copia conserva las categorias sin tareas`() = runBlocking {
+        val coche = Categoria(5, "Coche", 3)
+        val tarea = Task(1, "Comprar", null, 5, 0)
+        val json = CopiaJson.escribir(listOf(tarea, tarea.copy(id = 2, title = "Otra")), Categoria.FIJAS + coche)
+        // La lista sigue siendo solo de tareas y «categories» va una vez.
+        assertEquals(2, CopiaJson.leer(json.byteInputStream()).size)
+        assertEquals(1, json.split("\"categories\"").size - 1)
+        dao.importar(CopiaJson.leerCompleta(json.byteInputStream()))
+        assertEquals(listOf("Casa", "Trabajo", "Coche"), dao.categorias().map { it.nombre })
+        assertEquals(3, dao.categorias().last().color)
+    }
+
+    @Test
+    fun `una categoria sin tareas no quita el sitio a la de una tarea`() = runBlocking {
+        repeat(Limites.CATEGORIAS - 3) { dao.guardarCategoria(Categoria(nombre = "C$it", color = 0)) }
+        val vacia = Categoria(50, "Vacia", 1)
+        val usada = Categoria(51, "Usada", 2)
+        val tarea = Task(1, "Comprar", null, 5, 0, categoria = 51)
+        val json = CopiaJson.escribir(listOf(tarea), listOf(vacia, usada))
+        dao.importar(CopiaJson.leerCompleta(json.byteInputStream()))
+        val nombres = dao.categorias().map { it.nombre }
+        assertTrue("Usada" in nombres)
+        assertFalse("Vacia" in nombres)
+    }
+
     private fun textoDelWidget(id: Int): String = WidgetTareas.vista(app, runBlocking { dao.pendientes() })
         .apply(app, FrameLayout(app)).findViewById<TextView>(id).text.toString()
 

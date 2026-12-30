@@ -16,6 +16,18 @@ data class Pospuesta(val hasta: Long, val avisada: Boolean = false, val tope: Lo
 
 private const val UNA_HORA = 60 * 60 * 1000L
 
+/**
+ * Lo necesario para deshacer una «Hecha» de una repetitiva: vencía en [antes], contando desde [ancla], y pasó a
+ * vencer en [despues] en el momento [instante].
+ */
+data class Deshacible(val antes: Long, val ancla: Long, val despues: Long, val instante: Long) {
+    fun vigente(ahora: Long): Boolean = ahora - instante < PLAZO
+
+    private companion object {
+        const val PLAZO = 24 * 60 * 60 * 1000L
+    }
+}
+
 /** [hasta] va en tiempo desde el arranque. */
 data class PorConfirmar(val id: Long, val hasta: Long) {
     /** El reloj vuelve a cero al reiniciar: lo que quede más lejos que [plazo] es de antes. */
@@ -34,7 +46,15 @@ class MarcasLocales(context: Context) {
         get() = valores.getBoolean("guia_vista", false)
         set(valor) = valores.edit { putBoolean("guia_vista", valor) }
 
-    fun activa(funcion: Funcion): Boolean = valores.getBoolean(funcion.clave, funcion.deFabrica)
+    /** Lo que dice su interruptor, con o sin modo sencillo. */
+    fun encendida(funcion: Funcion): Boolean = valores.getBoolean(funcion.clave, funcion.deFabrica)
+
+    fun activa(funcion: Funcion): Boolean = encendida(funcion) && !(funcion.avanzada && sencillo)
+
+    /** Oculta las funciones avanzadas sin tocar sus interruptores. */
+    var sencillo: Boolean
+        get() = valores.getBoolean("sencillo", false)
+        set(valor) = valores.edit { putBoolean("sencillo", valor) }
 
     fun cambiar(funcion: Funcion, activa: Boolean) = valores.edit { putBoolean(funcion.clave, activa) }
 
@@ -56,6 +76,32 @@ class MarcasLocales(context: Context) {
         putLong("copia_instante", instante)
         putBoolean("copia_fallo", fallo)
     }
+
+    /** La última «Hecha» de cada tarea repetitiva, por su id. */
+    fun deshacibles(): Map<Long, Deshacible> = valores.all.mapNotNull { (clave, valor) ->
+        val id = clave.removePrefix(DESHACER).takeIf { clave.startsWith(DESHACER) }?.toLongOrNull()
+        val partes = (valor as? String)?.split(',')?.mapNotNull { it.toLongOrNull() }
+        if (id == null || partes?.size != 4) null else id to Deshacible(partes[0], partes[1], partes[2], partes[3])
+    }.toMap()
+
+    /** Con null se olvida. Al anotar se limpian las que ya han caducado. */
+    fun anotarDeshacer(id: Long, nueva: Deshacible?, ahora: Long = System.currentTimeMillis()) = valores.edit {
+        deshacibles().filterValues { !it.vigente(ahora) }.keys.forEach { remove(DESHACER + it) }
+        if (nueva == null) {
+            remove(DESHACER + id)
+        } else {
+            putString(DESHACER + id, "${nueva.antes},${nueva.ancla},${nueva.despues},${nueva.instante}")
+        }
+    }
+
+    fun observarDeshacibles(): Flow<Map<Long, Deshacible>> = callbackFlow {
+        val alCambiar = SharedPreferences.OnSharedPreferenceChangeListener { _, clave ->
+            if (clave == null || clave.startsWith(DESHACER)) trySend(deshacibles())
+        }
+        valores.registerOnSharedPreferenceChangeListener(alCambiar)
+        send(deshacibles())
+        awaitClose { valores.unregisterOnSharedPreferenceChangeListener(alCambiar) }
+    }.conflate()
 
     /** La tarea cuyo «Hecha» del widget está por confirmar; null si no hay ninguna. */
     var porConfirmar: PorConfirmar?
@@ -137,6 +183,7 @@ class MarcasLocales(context: Context) {
     private companion object {
         const val POSPUESTA = "pospuesta_"
         const val TOPE = "tope_"
+        const val DESHACER = "deshacer_"
         const val FICHERO = "estado_local"
     }
 }

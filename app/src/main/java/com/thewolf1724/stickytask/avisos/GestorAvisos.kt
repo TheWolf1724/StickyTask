@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.thewolf1724.stickytask.datos.Completado
+import com.thewolf1724.stickytask.datos.Deshacible
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.MarcasLocales
 import com.thewolf1724.stickytask.datos.PorConfirmar
@@ -204,13 +205,22 @@ object GestorAvisos {
     /** La única forma de dar por hecha una tarea, venga de la aplicación, de la notificación o del widget. */
     suspend fun completar(context: Context, id: Long, vence: Long): Completado {
         val marcas = MarcasLocales(context)
-        return TaskDatabase.dao(context).completar(
+        val dao = TaskDatabase.dao(context)
+        val antes = dao.porId(id)
+        val ahora = System.currentTimeMillis()
+        val hecho = dao.completar(
             id,
             vence,
             repetir = marcas.activa(Funcion.REPETIR),
-            ahora = System.currentTimeMillis(),
-            apuntar = marcas.activa(Funcion.HISTORIAL),
+            ahora = ahora,
+            // El modo sencillo esconde el historial, pero no deja huecos en él.
+            apuntar = marcas.encendida(Funcion.HISTORIAL),
         )
+        if (antes != null && hecho is Completado.Repetida) {
+            val ancla = if (antes.ancla != 0L) antes.ancla else antes.dueDate
+            marcas.anotarDeshacer(id, Deshacible(antes.dueDate, ancla, hecho.vence, ahora), ahora)
+        }
+        return hecho
     }
 
     /**

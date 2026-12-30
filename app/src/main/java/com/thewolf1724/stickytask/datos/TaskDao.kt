@@ -61,6 +61,24 @@ interface TaskDao {
         return Completado.Repetida(siguiente.dueDate)
     }
 
+    @Query("DELETE FROM historial WHERE tarea = :tarea AND instante = :instante")
+    suspend fun borrarHecho(tarea: Long, instante: Long)
+
+    /**
+     * Devuelve una repetitiva a la fecha que tenía antes de la última «Hecha» y quita su apunte. false, sin
+     * tocar nada, si desde entonces ha cambiado de fecha.
+     */
+    @Transaction
+    suspend fun deshacerHecha(id: Long, despues: Long, antes: Long, ancla: Long, instante: Long): Boolean {
+        val tarea = porId(id)
+        if (tarea == null || tarea.done || tarea.dueDate != despues) return false
+        // Si se ha cambiado la repetición desde entonces, la fecha anterior ya no le corresponde.
+        if (tarea.repeticion == 0 || tarea.ancla != ancla) return false
+        actualizar(tarea.copy(dueDate = antes, ancla = ancla))
+        borrarHecho(id, instante)
+        return true
+    }
+
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun borrarFila(id: Long)
 
@@ -172,24 +190,26 @@ interface TaskDao {
     @Transaction
     suspend fun importar(copiadas: List<Copiada>): List<Long> {
         val categorias = categorias().toMutableList()
-        return posicionesNuevas(todas(), copiadas.map { it.tarea }).map { posicion ->
+        val ids = posicionesNuevas(todas(), copiadas.map { it.tarea }).map { posicion ->
             val copiada = copiadas[posicion]
-            val nombre = copiada.categoria
-            var categoria = 0L
-            if (nombre != null) {
-                val existente = categorias.find { it.nombre.equals(nombre, ignoreCase = true) }
-                if (existente != null) {
-                    categoria = existente.id
-                } else if (categorias.size < Limites.CATEGORIAS) {
-                    val nueva = Categoria(nombre = nombre, color = copiada.color)
-                    categoria = insertarCategoria(nueva)
-                    categorias += nueva.copy(id = categoria)
-                }
-            }
+            val categoria = copiada.categoria?.let { categoriaDe(it, copiada.color, categorias) } ?: 0
             val id = insertar(copiada.tarea.copy(id = 0, categoria = categoria, borrada = 0))
             copiada.historial.forEach { insertarHecho(Hecho(tarea = id, instante = it)) }
             id
         }
+        // Las que no usa ninguna tarea, al final: no pueden quitar el sitio a las que sí.
+        copiadas.flatMap { it.otras }.forEach { categoriaDe(it.nombre, it.color, categorias) }
+        return ids
+    }
+
+    /** El id de la categoría con ese nombre, creándola si falta; 0 si ya no caben más. */
+    private suspend fun categoriaDe(nombre: String, color: Int, hay: MutableList<Categoria>): Long {
+        hay.find { it.nombre.equals(nombre, ignoreCase = true) }?.let { return it.id }
+        if (hay.size >= Limites.CATEGORIAS) return 0
+        val nueva = Categoria(nombre = nombre, color = color)
+        val id = insertarCategoria(nueva)
+        hay += nueva.copy(id = id)
+        return id
     }
 
     /** Devuelve null, sin guardar nada, si ya existe una tarea idéntica, aunque esté hecha. */

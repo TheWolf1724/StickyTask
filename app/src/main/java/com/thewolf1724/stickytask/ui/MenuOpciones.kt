@@ -73,6 +73,8 @@ fun MenuOpciones(
     onCategoriaFiltrada: (Long) -> Unit = {},
     onCategorias: () -> Unit = {},
     onPapelera: () -> Unit = {},
+    sencillo: Boolean = false,
+    onSencillo: (Boolean) -> Unit = {},
 ) {
     val colores = MaterialTheme.colorScheme
     Column(
@@ -135,8 +137,15 @@ fun MenuOpciones(
         Separador()
         Seccion("Funciones")
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Interruptor("Modo sencillo", sencillo, onSencillo, "Oculta las funciones que añaden botones y campos")
             for (funcion in Funcion.entries) {
-                Interruptor(funcion.titulo, funcion in funciones, { onFuncion(funcion, it) }, funcion.detalle)
+                Interruptor(
+                    funcion.titulo,
+                    funcion in funciones,
+                    { onFuncion(funcion, it) },
+                    funcion.detalle,
+                    disponible = !(sencillo && funcion.avanzada),
+                )
                 if (funcion == Funcion.COPIA && funcion in funciones) {
                     Text(estadoCopia, color = colores.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = onCarpeta, modifier = Modifier.width(200.dp).padding(vertical = 8.dp)) {
@@ -236,10 +245,16 @@ internal fun <T> Desplegable(
 }
 
 @Composable
-private fun Interruptor(texto: String, activo: Boolean, onCambio: (Boolean) -> Unit, detalle: String? = null) {
+private fun Interruptor(
+    texto: String,
+    activo: Boolean,
+    onCambio: (Boolean) -> Unit,
+    detalle: String? = null,
+    disponible: Boolean = true,
+) {
     Row(
         modifier = Modifier.fillMaxWidth()
-            .toggleable(value = activo, role = Role.Switch, onValueChange = onCambio)
+            .toggleable(value = activo, enabled = disponible, role = Role.Switch, onValueChange = onCambio)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -253,6 +268,6 @@ private fun Interruptor(texto: String, activo: Boolean, onCambio: (Boolean) -> U
                 )
             }
         }
-        Switch(checked = activo, onCheckedChange = null)
+        Switch(checked = activo, onCheckedChange = null, enabled = disponible)
     }
 }

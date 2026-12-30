@@ -20,6 +20,7 @@ import com.thewolf1724.stickytask.datos.Completado
 import com.thewolf1724.stickytask.datos.CopiaAutomatica
 import com.thewolf1724.stickytask.datos.CopiaJson
 import com.thewolf1724.stickytask.datos.CopiaRechazada
+import com.thewolf1724.stickytask.datos.Deshacible
 import com.thewolf1724.stickytask.datos.Funcion
 import com.thewolf1724.stickytask.datos.Limites
 import com.thewolf1724.stickytask.datos.MarcasLocales
@@ -237,6 +238,34 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val pospuestas: StateFlow<Map<Long, Long>> = combine(aplazadas, ahora) { lista, instante ->
         lista.filterValues { !it.avisada && it.hasta > instante }.mapValues { it.value.hasta }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private val anotadas = marcas.observarDeshacibles()
+
+    /** Las «Hecha» de repetitivas que todavía se pueden deshacer. */
+    val deshacibles: StateFlow<Map<Long, Deshacible>> = combine(anotadas, ahora) { lista, instante ->
+        lista.filterValues { it.vigente(instante) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun deshacerHecha(id: Long) = trabajar("No se ha podido deshacer") {
+        val ultima = marcas.deshacibles()[id] ?: return@trabajar null
+        val hecho = dao.deshacerHecha(id, ultima.despues, ultima.antes, ultima.ancla, ultima.instante)
+        marcas.anotarDeshacer(id, null)
+        if (!hecho) return@trabajar "La tarea ha cambiado y ya no se puede deshacer"
+        conAviso(listOf(id), "Tarea deshecha")
+    }
+
+    private val _sencillo = MutableStateFlow(marcas.sencillo)
+    val sencillo = _sencillo.asStateFlow()
+
+    fun cambiarSencillo(activo: Boolean) {
+        marcas.sencillo = activo
+        _sencillo.value = activo
+        _funciones.value = marcas.activas()
+        if (activo) {
+            _categoriaFiltrada.value = 0
+            _busqueda.value = null
+        }
+    }
 
     /** Tareas cuyo aviso ha salido, pero que no caben entre las notificaciones a la vista. */
     val enResumen: StateFlow<Set<Long>> = combine(todas, ahora, aplazadas) { lista, instante, pospuestas ->
@@ -496,12 +525,13 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         val ids = dao.importar(leidas)
         val repetidas = leidas.size - ids.size
         val hay = dao.categorias().map { it.nombre.lowercase() }.toSet()
-        val sinSitio = leidas.any { it.categoria != null && it.categoria.lowercase() !in hay }
+        val pedidas = leidas.mapNotNull { it.categoria } + leidas.flatMap { it.otras }.map { it.nombre }
+        val sinSitio = pedidas.any { it.lowercase() !in hay }
         val mensaje = if (repetidas == 0) "Importación completada"
         else "Importación completada, $repetidas/${leidas.size} tareas repetidas"
         conAviso(
             ids,
-            if (sinSitio) "$mensaje. Hay tareas sin categoría: no caben más de ${Limites.CATEGORIAS}" else mensaje,
+            if (sinSitio) "$mensaje. Faltan categorías: no caben más de ${Limites.CATEGORIAS}" else mensaje,
         )
     }
 
